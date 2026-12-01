@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+import json,os,sys,glob,subprocess
+F=os.environ["FAKE"]; a=sys.argv[1:]; i=0; ctl=None
+while i<len(a):
+    if a[i]=="-o": i+=2
+    elif a[i]=="-O": ctl=a[i+1]; i+=2
+    else: break
+target=a[i]; rest=a[i+1:]; ip=target.split("@")[-1]
+inst=[json.load(open(p)) for p in glob.glob(F+"/inst/*.json")]
+m=[x for x in inst if x.get("PublicIpAddress")==ip]
+alive=m and m[0]["State"]["Name"] in("running","pending")
+if ctl=="check":
+    if alive: sys.stderr.write("Master running (pid=4242)\n"); sys.exit(0)
+    sys.stderr.write("Control socket connect: No such file or directory\n"); sys.exit(255)
+if ctl: sys.exit(0)
+if not alive:
+    sys.stderr.write("ssh: connect to host %s port 22: Connection refused\n"%ip); sys.exit(255)
+cmd=" ".join(rest).replace(F+"/repos","/nonexistent/on/machine").replace("testpool-verify-","nonexistent-on-machine-")
+if os.environ.get("FAKE_NO_VERSIONS") and "uname -srm" in cmd:
+    sys.exit(1)
+if os.environ.get("FAKE_SSH_NEVER"):
+    sys.stderr.write("ssh: connect to host %s port 22: Connection refused\n"%ip); sys.exit(255)
+if cmd.startswith("test -f /home/suite/.ready"):
+    import time; time.sleep(float(os.environ.get("FAKE_READY_SLEEP","0"))); sys.exit(0)
+home=F+"/m/"+ip; os.makedirs(home,exist_ok=True)
+env=dict(os.environ); env["HOME"]=home; env["PATH"]=os.environ["REAL_PATH"]
+open(F+"/ssh.log","a").write(ip+" "+cmd+"\n")
+p=subprocess.Popen(["sh","-c",cmd],cwd=home,env=env)
+# watch for termination mid-step, like a dropped connection
+import time
+while True:
+    r=p.poll()
+    if r is not None: sys.exit(r)
+    x=json.load(open(F+"/inst/%s.json"%m[0]["id"]))
+    if x["State"]["Name"]!="running" and x["State"]["Name"]!="pending":
+        p.kill(); sys.stderr.write("Connection to %s closed by remote host.\n"%ip); sys.exit(255)
+    time.sleep(0.2)

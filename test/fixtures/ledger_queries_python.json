@@ -1,0 +1,728 @@
+{
+	"_source": "adhoc_jobs/check_ledger/ledger.py on ledger_queries_input.jsonl (the seeded 3,000-line ledger of the round-1 differential, random.seed(7)), 2026-10-27",
+	"queries": [
+		{
+			"fn": "checkRows",
+			"check": "suite_step",
+			"value": 956
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "a",
+			"blob": "x",
+			"value": 2975
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "a",
+			"blob": "y",
+			"value": 2997
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "a",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "suite_step",
+			"note": "a",
+			"value": 30.8
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "a",
+			"min": 3,
+			"window": 5,
+			"value": 25.4
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "a",
+			"min": 1,
+			"window": 1,
+			"value": 30.8
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "a",
+			"min": 2,
+			"window": 4,
+			"value": 28.1
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "a",
+			"min": 10,
+			"window": 10,
+			"value": 26.4
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "b",
+			"blob": "x",
+			"value": 2998
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "b",
+			"blob": "y",
+			"value": 2999
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "b",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "suite_step",
+			"note": "b",
+			"value": 32.3
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "b",
+			"min": 3,
+			"window": 5,
+			"value": 26.8
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "b",
+			"min": 1,
+			"window": 1,
+			"value": 32.3
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "b",
+			"min": 2,
+			"window": 4,
+			"value": 20.55
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "b",
+			"min": 10,
+			"window": 10,
+			"value": 15.75
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "c d",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "c d",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "c d",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "suite_step",
+			"note": "c d",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "c d",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "c d",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "c d",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "c d",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "zz",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "zz",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "suite_step",
+			"note": "zz",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "suite_step",
+			"note": "zz",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "zz",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "zz",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "zz",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "suite_step",
+			"note": "zz",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "checkRows",
+			"check": "other",
+			"value": 986
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "a",
+			"blob": "x",
+			"value": 2985
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "a",
+			"blob": "y",
+			"value": 2986
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "a",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "other",
+			"note": "a",
+			"value": 37.4
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "a",
+			"min": 3,
+			"window": 5,
+			"value": 28.7
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "a",
+			"min": 1,
+			"window": 1,
+			"value": 37.4
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "a",
+			"min": 2,
+			"window": 4,
+			"value": 31.700000000000003
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "a",
+			"min": 10,
+			"window": 10,
+			"value": 24.049999999999997
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "b",
+			"blob": "x",
+			"value": 2996
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "b",
+			"blob": "y",
+			"value": 2955
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "b",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "other",
+			"note": "b",
+			"value": 40.6
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "b",
+			"min": 3,
+			"window": 5,
+			"value": 30.1
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "b",
+			"min": 1,
+			"window": 1,
+			"value": 40.6
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "b",
+			"min": 2,
+			"window": 4,
+			"value": 29.95
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "b",
+			"min": 10,
+			"window": 10,
+			"value": 30.75
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "c d",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "c d",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "c d",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "other",
+			"note": "c d",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "c d",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "c d",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "c d",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "c d",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "zz",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "zz",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "other",
+			"note": "zz",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "other",
+			"note": "zz",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "zz",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "zz",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "zz",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "other",
+			"note": "zz",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "checkRows",
+			"check": "none",
+			"value": 0
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "a",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "a",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "a",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "none",
+			"note": "a",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "a",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "a",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "a",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "a",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "b",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "b",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "b",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "none",
+			"note": "b",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "b",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "b",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "b",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "b",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "c d",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "c d",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "c d",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "none",
+			"note": "c d",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "c d",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "c d",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "c d",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "c d",
+			"min": 10,
+			"window": 10,
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "zz",
+			"blob": "x",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "zz",
+			"blob": "y",
+			"value": null
+		},
+		{
+			"fn": "lastRow",
+			"check": "none",
+			"note": "zz",
+			"blob": "w",
+			"value": null
+		},
+		{
+			"fn": "lastElapsed",
+			"check": "none",
+			"note": "zz",
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "zz",
+			"min": 3,
+			"window": 5,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "zz",
+			"min": 1,
+			"window": 1,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "zz",
+			"min": 2,
+			"window": 4,
+			"value": null
+		},
+		{
+			"fn": "medianElapsed",
+			"check": "none",
+			"note": "zz",
+			"min": 10,
+			"window": 10,
+			"value": null
+		}
+	]
+}

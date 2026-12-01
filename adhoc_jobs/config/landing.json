@@ -1,0 +1,85 @@
+{
+	"suite_timeout": {
+		"value": 1800,
+		"source": "copied from context-infra landing.json, 2026-11-05"
+	},
+	"workers": {
+		"value": 6,
+		"source": "copied from context-infra landing.json, 2026-11-05"
+	},
+	"suite_slots": {
+		"value": 2,
+		"source": "copied from context-infra landing.json, 2026-11-05"
+	},
+	"nice": {
+		"value": 10,
+		"source": "copied from context-infra landing.json, 2026-11-05"
+	},
+	"tests": {
+		"value": [
+			"test/*.test.ts"
+		],
+		"source": "this project's own test glob"
+	},
+	"selftests": {
+		"value": [],
+		"source": "this project has no self-test steps"
+	},
+	"fixed_steps": {
+		"value": [],
+		"source": "log, tools_index and registry steps belong to context-infra"
+	},
+	"remote": {
+		"value": {
+			"enabled": false,
+			"host": "auto",
+			"user": "suite",
+			"python": "/usr/local/bin/python3.14",
+			"node_version": 26,
+			"keep_jobs": 5,
+			"nice": 0,
+			"local_only": [],
+			"fallback": "local",
+			"speed": 1,
+			"speed_source": "an internal ruling (per-slot speed of the remote against this machine; 1 until measured: c7i-flex.large vs local, fill in the ratio and date; the ledger elapsed the router reads is the last recorded one whichever runner ran it, so enter speed as the ratio of that mix)",
+			"jobs": null,
+			"connect_timeout": 30,
+			"rsync_timeout": 120,
+			"server_alive_interval": 15,
+			"server_alive_count_max": 4,
+			"io_timeout_source": "t74a (2026-11-02 i-0aaaaaaaaaaaaaaa1: rsync held 21 min at 0% CPU after connecting, doctor's ssh past 120 s; ConnectTimeout only bounds the connect). rsync --timeout s without data; ssh keepalive gives up after interval*count_max = 60 s of silence; either falls back to this machine as infra",
+			"io_timeout_since": "2026-11-02",
+			"instances": 6,
+			"max_instances": 6,
+			"instances_source": "t72, an internal ruling (owner 2026-11-02: add compute first, then cut use). Machines per landing: each its own task (landing, landing-2, ...), instance.json, deadline and claim, 2 slots each, so a cold suite has 6 + 2N slots; a machine that fails to start leaves its share to this machine. 1 is the one-machine path as before. max_instances caps it; the price per machine-hour is aws.usd_per_hour (0.0908, 4 machines 0.36 USD/h) and each landing prints one USD line per machine",
+			"instances_since": "2026-11-03",
+			"aws": {
+				"profile": "suite-cli",
+				"region": "eu-north-1",
+				"instance_type": "c7i-flex.large",
+				"on_demand": true,
+				"keep_minutes": 5,
+				"security_group": "sg-REPLACE_WITH_YOUR_GROUP",
+				"key_name": "suite",
+				"tag": "purpose=testpool-suite",
+				"source": "an internal ruling",
+				"since": "2026-10-21",
+				"usd_per_hour": 0.0908,
+				"usd_per_hour_source": "2026-11-02T03:47:42Z owner answered an internal ruling（aws-pricing.com 与 sparecores.com 一致：c7i-flex.large eu-north-1 按需 0.0908 USD/h）"
+			}
+		},
+		"source": "copied from context-infra landing.json 2026-11-05; enabled off and own tag so this project never touches context-infra machines"
+	},
+	"retry_once": {
+		"value": [],
+		"source": "test labels rerun once when red; replaces the tests.tsv retry_once column"
+	},
+	"must_run": {
+		"value": [],
+		"source": "inline; replaces the tests.tsv pool pointer"
+	},
+	"quick_floor": {
+		"value": [],
+		"source": "copied from context-infra landing.json 2026-11-05"
+	}
+}

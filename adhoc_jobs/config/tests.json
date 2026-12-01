@@ -1,0 +1,4 @@
+{
+	"coverage_min": { "value": 80, "source": "copied from context-infra tests.json, 2026-11-05" },
+	"coverage_exclude": { "value": ["src/cli/**"], "source": "copied from context-infra tests.json, 2026-11-05" }
+}

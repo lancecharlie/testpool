@@ -1,0 +1,5 @@
+{
+	"retain_days": { "value": 30, "source": "testpool run log, 2026-11-05", "note": "A run log older than this is removed." },
+	"max_runs_per_project": { "value": 200, "source": "testpool run log, 2026-11-05", "note": "Above this count a project's oldest run logs are removed." },
+	"max_run_mb": { "value": 50, "source": "testpool run log, 2026-11-05", "note": "A run log stops at this size and says so with a truncated row." }
+}

@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+import os,sys,subprocess
+F=os.environ["FAKE"]; a=sys.argv[1:]; dst=a[-1]; src=a[-2]
+ip,rel=dst.split("@")[1].split(":",1)
+d=F+"/m/"+ip+"/"+rel; os.makedirs(d,exist_ok=True)
+e=dict(os.environ); e["PATH"]=os.environ["REAL_PATH"]
+sys.exit(subprocess.call(["/usr/bin/rsync","-a","--files-from=-",src,d+"/"],env=e))

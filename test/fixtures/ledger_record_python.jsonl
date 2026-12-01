@@ -1,0 +1,11 @@
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "note": "line sep", "elapsed": 5.0}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 1, "result": "findings", "runner": "manual", "checkout": "/fixture", "note": "ctrl\u0001", "elapsed": 0.1}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 2, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "note": "emoji 😀 中文", "elapsed": 0.0}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "note": "quote \" back \\ tab \t nl \n", "elapsed": 1e+22}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "elapsed": 1e+16}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "elapsed": 1.2345678901234568e+17}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "elapsed": -0.0}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "elapsed": 2.7}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 1, "hits": 0, "result": "clean", "runner": "manual", "checkout": "/fixture", "elapsed": 99999.9}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "other", "scanned": 0, "hits": 0, "result": "error", "runner": "unit", "checkout": "/fixture", "elapsed": 0.0, "unregistered": true}
+{"ts": "2000-01-01T00:00:00Z", "check_id": "known", "scanned": 3, "hits": 2, "result": "findings", "runner": "manual", "checkout": "/fixture", "blob": "b", "arms": ["a::x", "中"], "retry": true, "run_ts": "2000-01-01T00:00:01Z", "run": "r1", "tool_sha": "abc", "ts_start": "2000-01-01T00:00:00Z"}

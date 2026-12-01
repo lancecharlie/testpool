@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+import json,os,sys,time,glob
+F=os.environ["FAKE"]; a=sys.argv[1:]
+open(F+"/calls.log","a").write(" ".join(x if len(x)<200 else "<ud>" for x in a)+"\n")
+os.makedirs(F+"/inst",exist_ok=True)
+def insts():
+    return [json.load(open(p)) for p in sorted(glob.glob(F+"/inst/*.json"))]
+def save(i): json.dump(i,open(F+"/inst/%s.json"%i["id"],"w"))
+def opt(n): return a[a.index(n)+1]
+rules=F+"/rules.json"
+def getr(): return json.load(open(rules)) if os.path.exists(rules) else []
+cmd=" ".join(a[:2])
+if a[0]=="ssm": print("ami-fake")
+elif a[0]=="service-quotas": print("640")
+elif cmd=="ec2 describe-security-groups":
+    print(json.dumps({"SecurityGroups":[{"IpPermissions":[{"IpProtocol":"tcp","FromPort":22,"ToPort":22,"IpRanges":[{"CidrIp":c} for c in getr()],"UserIdGroupPairs":[],"PrefixListIds":[]}]}]}))
+elif cmd=="ec2 authorize-security-group-ingress":
+    r=getr(); r.append(opt("--cidr")); json.dump(r,open(rules,"w")); print("{}")
+elif cmd=="ec2 revoke-security-group-ingress":
+    r=getr(); r.remove(opt("--cidr")); json.dump(r,open(rules,"w")); print("{}")
+elif cmd=="ec2 run-instances":
+    open(F+"/userdata","w").write(opt("--user-data"))
+    if os.path.exists(F+"/run_fail"): sys.stderr.write("RunInstances refused\n"); sys.exit(1)
+    spec=opt("--tag-specifications"); task=spec.split("Key=task,Value=")[1].split("}")[0]
+    n=len(glob.glob(F+"/inst/*.json"))+1+int(time.time()*1000)%100000
+    i={"InstanceId":"i-fake%d"%n,"id":"i-fake%d"%n,"PublicIpAddress":"10.9.%d.%d"%(n//250%250,n%250+1),"State":{"Name":"pending"},"LaunchTime":"2026-11-05T00:00:00Z","InstanceType":"c7i-flex.large","Tags":[{"Key":"purpose","Value":"testpool-suite"},{"Key":"task","Value":task}]}
+    save(i); print(json.dumps({"Instances":[i]}))
+elif cmd=="ec2 wait":
+    if a[2]=="instance-running":
+        time.sleep(float(os.environ.get("FAKE_WAIT_RUN","0")))
+        i=json.load(open(F+"/inst/%s.json"%opt("--instance-ids"))); i["State"]["Name"]="running"; save(i)
+    else: time.sleep(float(os.environ.get("FAKE_WAIT_TERM","0")))
+elif cmd=="ec2 describe-instances":
+    flt=[x for x in a if x.startswith("Name=instance-state-name")]
+    st=flt[0].split("Values=")[1].split(",") if flt else None
+    r=[i for i in insts() if st is None or i["State"]["Name"] in st]
+    print(json.dumps({"Reservations":[{"Instances":r}] if r else []}))
+elif cmd=="ec2 terminate-instances":
+    if os.path.exists(F+"/terminate_fail"): sys.stderr.write("UnauthorizedOperation\n"); sys.exit(1)
+    for n in a[a.index("--instance-ids")+1:]:
+        if n.startswith("--"): break
+        if not os.path.exists(F+"/inst/%s.json"%n):
+            sys.stderr.write("An error occurred (InvalidInstanceID.NotFound) when calling TerminateInstances\n"); sys.exit(254)
+        i=json.load(open(F+"/inst/%s.json"%n)); i["State"]["Name"]="terminated"; save(i)
+    print("{}")
+else:
+    sys.stderr.write("fake aws: unknown %r\n"%a); sys.exit(2)

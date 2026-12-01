@@ -1,0 +1,82 @@
+{
+	"status_empty": {
+		"status": 0,
+		"stdout": "套件槽 0/2 在用，等待 0\n  slot0: 空闲\n  slot1: 空闲\n"
+	},
+	"status_held": {
+		"status": 0,
+		"stdout": "套件槽 1/3 在用，等待 1\n  slot0: 持有者 <holder>\n  slot1: 空闲\n  slot2: 空闲\n  等待者 <holder>\n",
+		"waiters_left": ["77.tmp", "<holder>", "abc"]
+	},
+	"run_exit_code": {
+		"status": 7,
+		"stdout": "held=1 nice=+5\n",
+		"after": "套件槽 0/2 在用，等待 0\n  slot0: 空闲\n  slot1: 空闲\n"
+	},
+	"run_killed_by_signal": {
+		"status": 247,
+		"stdout": ""
+	},
+	"run_held_skips_the_slot": {
+		"status": 0,
+		"stdout": "held=1 nice=+5\n",
+		"waiters": []
+	},
+	"run_nested": {
+		"status": 0,
+		"stdout": "held=1 nice=+10\n"
+	},
+	"no_subcommand": {
+		"status": 2,
+		"stdout": ""
+	},
+	"run_without_command": {
+		"status": 2,
+		"stdout": ""
+	},
+	"run_dash_only": {
+		"status": 2,
+		"stdout": ""
+	},
+	"bad_subcommand": {
+		"status": 2,
+		"stdout": ""
+	},
+	"slot_name_without_value": {
+		"status": 2,
+		"stdout": ""
+	},
+	"run_waits_for_a_slot": {
+		"status": 0,
+		"stdout": "\nran\n等槽 nm 0 s，前面 3 个",
+		"waiter_files_while_waiting": 2,
+		"waiters_after": ["<holder>"]
+	},
+	"run_reaps_grandchildren": {
+		"status": 0,
+		"grandchild": "dead"
+	},
+	"sigterm_while_running": {
+		"status": 143,
+		"signal": null,
+		"children": ["dead", "dead"],
+		"after": "套件槽 0/2 在用，等待 0\n  slot0: 空闲\n  slot1: 空闲\n",
+		"while_running": "套件槽 1/2 在用，等待 0\n  slot0: 持有者 <runner>\n  slot1: 空闲\n"
+	},
+	"sigterm_while_waiting": {
+		"status": 143,
+		"signal": null,
+		"stdout": "等槽 true 0 s，前面 2 个\n",
+		"waiters_after": []
+	},
+	"nice_unreadable": {
+		"status": 0,
+		"stdout": "held=1 nice=+0\n",
+		"stderr": "suite_slot: landing.nice unreadable (invalid literal for int() with base 10: 'x'); running without nice\n"
+	},
+	"slots_missing": {
+		"status": 1,
+		"stdout": "",
+		"stderr": "<base>/adhoc_jobs/config/landing.json: no key 'suite_slots'\n"
+	}
+}

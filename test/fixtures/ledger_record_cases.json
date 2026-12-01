@@ -1,0 +1,32 @@
+[
+	{ "check": "known", "scanned": 1, "hits": 0, "result": "clean", "note": "line sep", "elapsed": 5 },
+	{ "check": "known", "scanned": 1, "hits": 1, "result": "findings", "note": "ctrl\u0001\u007f", "elapsed": 0.05 },
+	{ "check": "known", "scanned": 2, "hits": 0, "result": "clean", "note": "emoji 😀 中文", "elapsed": 1e-5 },
+	{
+		"check": "known",
+		"scanned": 1,
+		"hits": 0,
+		"result": "clean",
+		"note": "quote \" back \\ tab \t nl \n",
+		"elapsed": 1e22
+	},
+	{ "check": "known", "scanned": 1, "hits": 0, "result": "clean", "elapsed": 1e16 },
+	{ "check": "known", "scanned": 1, "hits": 0, "result": "clean", "elapsed": 123456789012345678 },
+	{ "check": "known", "scanned": 1, "hits": 0, "result": "clean", "elapsed": -0.04 },
+	{ "check": "known", "scanned": 1, "hits": 0, "result": "clean", "elapsed": 2.675 },
+	{ "check": "known", "scanned": 1, "hits": 0, "result": "clean", "elapsed": 99999.95 },
+	{ "check": "other", "scanned": 0, "hits": 0, "result": "error", "runner": "unit", "elapsed": 0.0001 },
+	{
+		"check": "known",
+		"scanned": 3,
+		"hits": 2,
+		"result": "findings",
+		"blob": "b",
+		"arms": ["a::x", "中"],
+		"retry": true,
+		"runTs": "2000-01-01T00:00:01Z",
+		"run": "r1",
+		"toolSha": "abc",
+		"tsStart": "2000-01-01T00:00:00Z"
+	}
+]

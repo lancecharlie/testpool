@@ -1,0 +1,32 @@
+{
+	"name": "testpool",
+	"version": "0.6.3",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"bin": {
+		"testpool": "src/cli/testpool.ts",
+		"testpool-mcp": "src/mcp/server.ts"
+	},
+	"scripts": {
+		"check": "biome check --error-on-warnings src test package.json tsconfig.json biome.json && tsc --noEmit",
+		"test": "TESTPOOL_CACHE_DIR=$(mktemp -d) TESTPOOL_STATE_DIR=$(mktemp -d) node --test test/*.test.ts",
+		"suite": "node src/cli/suite.ts",
+		"suite-slot": "node src/cli/suite_slot.ts",
+		"mcp": "node src/mcp/server.ts",
+		"cache": "node src/cli/cache.ts",
+		"logs": "node src/cli/logs.ts",
+		"remote": "node src/cli/remote_suite.ts"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.3.5",
+		"@types/node": "22.19.19",
+		"typescript": "7.0.2"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"zod": "4.6.7"
+	}
+}

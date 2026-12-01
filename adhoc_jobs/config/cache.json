@@ -1,0 +1,6 @@
+{
+	"ttl_days": { "value": 30, "source": "testpool cache lifecycle, 2026-11-05", "note": "A project, a checkout's closures and ledger rows unused for this long are removed." },
+	"green_ttl_days": { "value": 14, "source": "testpool cache lifecycle, 2026-11-05", "note": "A green result older than this no longer skips its test, so a test whose outside world drifted runs again." },
+	"max_total_mb": { "value": 1024, "source": "testpool cache lifecycle, 2026-11-05", "note": "Above this total the least recently used projects are removed; the current one never is." },
+	"gc_interval_hours": { "value": 24, "source": "testpool cache lifecycle, 2026-11-05", "note": "Automatic gc runs at most this often, on the first cache use of a run." }
+}
