@@ -4,6 +4,11 @@ Versions follow semantic versioning, and each release is the git tag `vX.Y.Z`. T
 
 While the version is 0.x, a breaking change bumps the minor number instead.
 
+## 0.6.4 - 2026-12-04
+
+Fixed:
+- A step whose owner died by SIGKILL (testpool, its MCP server, or the shell around them killed from outside) left the step's whole process group running with ppid 1 until reboot: two `node --test` children lived 240 h. Every step now starts a sentinel outside its group (`/bin/sh`, POSIX only) that ends the group when the owner is gone: TERM, then KILL after the step's grace period. The sentinel exits by itself within a second of the group ending. Timeouts and aborts stop the group as in 0.6.3.
+
 ## 0.6.3 - 2026-11-30
 
 Fixed:

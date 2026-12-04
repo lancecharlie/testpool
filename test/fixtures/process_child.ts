@@ -31,6 +31,13 @@ if (mode === "echo") {
 	process.on("SIGTERM", () => {});
 	console.log(`descendant:${process.pid}`);
 	setInterval(() => {}, 1_000);
+} else if (mode === "owner") {
+	// runs a "tree" through runProcess and relays its output; the test SIGKILLs this process while the tree runs
+	const { runProcess } = await import("../../src/core/process.ts");
+	await runProcess([process.execPath, fileURLToPath(import.meta.url), "tree"], {
+		killGraceMs: 100,
+		onStdout: (text) => process.stdout.write(text),
+	});
 } else if (mode === "hold") {
 	setInterval(() => {}, 1_000);
 } else {

@@ -19,6 +19,28 @@ export interface ProcessResult {
 	elapsedSeconds: number;
 }
 
+// The sentinel ends a child's group when its owner dies (POSIX only). SIGKILL runs no handler of the owner's, and
+// macOS has no "die with your parent" flag, so without it the group lives on with ppid 1: two node --test children
+// did, for 240 h (2026-12-04). It polls every second while both the owner and the group live; when the owner goes
+// first it sends TERM to the group, waits the grace period, then KILL. It runs in its own session and exits on its
+// own within a second of the group ending. The same snippet is BCS10.2 in context-infra's bestpractice_code_shape.md.
+const SENTINEL =
+	'o=$1 g=$2 grace=$3; while kill -0 "$o" 2>/dev/null && kill -0 -"$g" 2>/dev/null; do sleep 1; done; ' +
+	'kill -0 -"$g" 2>/dev/null || exit 0; kill -TERM -"$g" 2>/dev/null; sleep "$grace"; kill -KILL -"$g" 2>/dev/null';
+
+function startSentinel(group: number, graceMs: number): void {
+	const sentinel = spawn(
+		"/bin/sh",
+		["-c", SENTINEL, "owned-sentinel", String(process.pid), String(group), String(graceMs / 1_000)],
+		{
+			detached: true,
+			stdio: "ignore",
+		},
+	);
+	sentinel.on("error", () => {}); // no sentinel leaves the old behaviour; the run itself is unaffected
+	sentinel.unref();
+}
+
 const running = new Set<() => void>();
 let stoppingAll = false;
 
@@ -61,6 +83,7 @@ export async function runProcess(argv: readonly string[], options: ProcessOption
 			windowsHide: true,
 			stdio: ["ignore", "pipe", "pipe"],
 		});
+		if (process.platform !== "win32" && child.pid !== undefined) startSentinel(child.pid, grace);
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -137,5 +138,35 @@ test(
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 		assert.equal(running, false, "cancelled descendants must not continue running or keep captured pipes open");
+	},
+);
+
+test(
+	"a SIGKILLed owner takes its child's whole group with it (no orphans with ppid 1)",
+	{ skip: process.platform === "win32", timeout: 15_000 },
+	async () => {
+		// 2026-12-04: two node --test children lived 240 h after the runner above them was gone. SIGKILL runs no
+		// handler of the owner's, so only something outside the owner can end the group: the sentinel.
+		const owner = spawn(process.execPath, [fixture, "owner"], { stdio: ["ignore", "pipe", "inherit"] });
+		let output = "";
+		const pid = await new Promise<number>((resolve, reject) => {
+			owner.stdout.on("data", (chunk: Buffer) => {
+				output += chunk.toString();
+				const m = /descendant:(\d+)/.exec(output);
+				if (m) resolve(Number(m[1]));
+			});
+			owner.on("exit", () => reject(new Error(`owner exited before the tree started: ${output}`)));
+		});
+		owner.kill("SIGKILL");
+		let running = true;
+		for (let attempt = 0; attempt < 250; attempt++) {
+			if (await descendantGone(pid)) {
+				running = false;
+				break;
+			}
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		if (running) process.kill(pid, "SIGKILL");
+		assert.equal(running, false, "the descendant outlived its SIGKILLed owner by 5,000 ms");
 	},
 );
