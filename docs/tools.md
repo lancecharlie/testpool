@@ -2,8 +2,6 @@
 
 The tools testpool's server exposes, what a reply holds, and how a call can be pinned to a release. Each tool's own description, which the agent's client shows, has its arguments. Back to [README](../README.md).
 
-A `testpool` skill for Claude Code and Codex teaches an agent when and how to use these. It lives in the `claude-skills` repository, linked from `~/.claude/skills/testpool` and `~/.codex/skills/testpool`.
-
 | tool | what it does | |
 |---|---|---|
 | `testpool_suite` | run a repository's tests on this machine, skipping unchanged greens by default; `slot` first waits for a suite slot | never rents |
