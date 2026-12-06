@@ -109,7 +109,7 @@ test("recorded lines are byte-identical to rows written by Python ledger.record(
 	}
 });
 
-// order 提速check台账异步 (an internal ruling): checkoutOf reads the top level off the file system
+// order "asynchronous check ledger" (an internal ruling): checkoutOf reads the top level off the file system
 // instead of spawning git. Parity arm: for every cwd shape it takes, the answer equals `git rev-parse --show-toplevel`
 // (repoRoot), so a ledger row's checkout field is byte-identical before and after.
 test("plainToplevel answers what git rev-parse --show-toplevel answers, or hands the case to git", async () => {

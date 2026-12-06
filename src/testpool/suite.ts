@@ -519,11 +519,11 @@ export async function runSuiteSteps(
 		if (mustRun.has(fileOf(st.label)) || mustRun.has(st.label.split(" (core arms")[0] ?? st.label))
 			return ["run", key];
 		if (o.quick && (st.kind === "test" || st.kind === "self") && !quickFloor.has(fileOf(st.label)))
-			if (!affected(st.keyFiles, changedSet)) return ["quick", `${st.label}: quick: 不受影响`];
+			if (!affected(st.keyFiles, changedSet)) return ["quick", `${st.label}: quick: not affected`];
 		if (key && !o.full) {
 			const row = (await planIndex()).last.get(rowKey(st.label, key)) ?? null;
 			if (row !== null && row.result === "clean" && greenStillValid(row.ts))
-				return ["skip", `缓存绿 ${st.label} ${String(row.ts)}`];
+				return ["skip", `cached green ${st.label} ${String(row.ts)}`];
 		}
 		return ["run", key];
 	};
@@ -588,10 +588,10 @@ export async function runSuiteSteps(
 	const leftOut = plan.filter(([, v]) => v === "quick").map(([st]) => st.label);
 	landSay(
 		o.quick
-			? `suite: quick（剔 ${leftOut.length} 步：${leftOut.join("、") || "无"}）`
+			? `suite: quick (left out ${leftOut.length} step(s): ${leftOut.join(", ") || "none"})`
 			: o.full
 				? "suite: full"
-				: "suite: keyed（上次绿的步按 blob 跳过）",
+				: "suite: keyed (a step green last time with the same key is skipped)",
 	);
 	// the runner each step went to, by label; unset: local (t72: one name per remote machine)
 	const runnerOf = new Map<string, string>();
@@ -656,7 +656,7 @@ export async function runSuiteSteps(
 						(error: unknown) => {
 							if (!(error instanceof RemoteUnreachable)) throw error;
 							if (rcfg.fallback === "refuse") throw new Stop(1, error.message);
-							landSay(`!!! 远端不可达，本机跑 (${error.message})`);
+							landSay(`!!! remote unreachable, running here (${error.message})`);
 							for (const [label] of sendable) fellBack.add(label);
 						},
 					),
@@ -737,7 +737,7 @@ export async function runSuiteSteps(
 	}
 	const ran = result.total - result.skipped - result.quick;
 	landSay(
-		`suite: ran ${ran} skipped ${result.skipped} of ${result.total} step(s) (跳过 ${result.skipped} / 共 ${result.total} 步)` +
+		`suite: ran ${ran} skipped ${result.skipped} of ${result.total} step(s)` +
 			(o.quick ? `, ${result.quick} left out by --quick` : "") +
 			`: ${steps.filter((s) => s.kind === "fixed").length} fixed, ${tests.length} test file(s), ${selfs.length} --self-test(s)`,
 	);

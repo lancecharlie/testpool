@@ -30,14 +30,14 @@ export function gitDirOfTree(root: string): [string | null, boolean] {
 	if (isDirectorySync(g)) return [g, true];
 	if (!existsSync(g)) return [null, true];
 	const txt = readFileSync(g, "utf8").trim();
-	if (!txt.startsWith("gitdir:")) throw new GitDirError(`log.py: ${g} 不是 gitdir 文件`);
+	if (!txt.startsWith("gitdir:")) throw new GitDirError(`log.py: ${g} is not a gitdir file`);
 	const raw = txt.slice("gitdir:".length).trim();
 	const gd = isAbsolute(raw) ? raw : pythonRealpath(join(root, raw));
 	const back = join(gd, "gitdir");
 	const backTo = existsSync(back) ? pythonRealpath(readFileSync(back, "utf8").trim()) : null;
 	if (backTo !== pythonRealpath(g))
 		throw new GitDirError(
-			`log.py: ${root} 的 .git 指向 ${gd}，那边的 gitdir 回指 ${backTo === null ? "None" : backTo}，不是这个目录——这是一份 worktree 的拷贝，不开它的库（要在拷贝上试，设 LOG_ROOT）`,
+			`log.py: the .git of ${root} points to ${gd}, whose gitdir points back to ${backTo === null ? "None" : backTo}, not to this directory: this is a copy of a worktree, so its repository is not opened (to try it on the copy, set LOG_ROOT)`,
 		);
 	return [gd, false];
 }

@@ -42,7 +42,7 @@ export class ConfigError extends Error {
 	}
 }
 
-// The top-level key a pool store writes into a JSON file it renders (票 06/07); it carries the marker string, not a
+// The top-level key a pool store writes into a JSON file it renders (tickets 06/07); it carries the marker string, not a
 // {value, source} entry, so every reader of a config file goes through parseConfigText, which drops it.
 export const RENDERED_KEY = "_rendered";
 

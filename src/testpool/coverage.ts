@@ -148,8 +148,8 @@ function withoutTestContext(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 const pctText = (pct: number | null) => (pct === null ? "0.00" : pct.toFixed(2));
-// two(): `file 改动行 xx.xx% 整份 yy.yy%`; a file with no lcov record (never loaded) reads 0.00 for both.
-const two = (c: FileCoverage) => `${c.file} 改动行 ${pctText(c.changed)}% 整份 ${pctText(c.whole)}%`;
+// two(): `file changed lines xx.xx% whole file yy.yy%`; a file with no lcov record (never loaded) reads 0.00 for both.
+const two = (c: FileCoverage) => `${c.file} changed lines ${pctText(c.changed)}% whole file ${pctText(c.whole)}%`;
 // judged(): the % compared with min: a never-loaded file is 0, a loaded file with no executable changed line is null.
 const judged = (c: FileCoverage) => (c.whole === null ? 0 : c.changed);
 
@@ -168,7 +168,11 @@ export function coverageVerdict(
 	const files = measuredFiles(changed, settings.exclude);
 	if (!files.length) return { problems: [], note: "no changed src file to measure" };
 	if (!tests.length)
-		return { problems: files.map((f) => `${f} 改动行 0.00% 整份 0.00% < ${settings.min}（没有测试文件可跑）`) };
+		return {
+			problems: files.map(
+				(f) => `${f} changed lines 0.00% whole file 0.00% < ${settings.min} (no test file to run)`,
+			),
+		};
 	const noDiff = files.filter((f) => !changedLines.has(f));
 	if (noDiff.length) return { problems: noDiff.map((f) => `coverage: ${f} has no entry in the changed-line diff`) };
 	const m = measure(files, tests, root, changedLines);

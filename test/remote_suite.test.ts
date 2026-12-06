@@ -505,7 +505,7 @@ describe("Concurrency", () => {
 		const wrapper = script(join(root, "py_no_cores"), pyWrapper("not-a-number"));
 		assert.equal(await effectiveJobs(new Shim(shim), suiteCfg({ python: wrapper }), 4), 2);
 		assert.ok(
-			lines.some((l) => l.includes("远端核数读不到，并发取 2")),
+			lines.some((l) => l.includes("cannot read the remote's core count, using 2 jobs")),
 			lines.join("|"),
 		);
 	});
@@ -546,14 +546,14 @@ describe("SshRetry", () => {
 		const { calls, sleeps, p } = await go([255, 0]);
 		assert.deepEqual([p.status, calls, p.retried], [0, 2, true]);
 		assert.deepEqual(sleeps, [RETRY_SLEEP]);
-		assert.ok(result("t", p.status, ["out"], 0.1, p.retried).line.includes("重试"));
+		assert.ok(result("t", p.status, ["out"], 0.1, p.retried).line.includes("retry"));
 	});
 
 	test("255 twice is an ssh failure line, not a failed test", async () => {
 		const { calls, p } = await go([255, 255]);
 		const line = result("t", p.status, ["x"], 0.1, p.retried);
 		assert.deepEqual([p.status, calls], [255, 2]);
-		assert.ok(line.line.includes("ssh 失败（重试 1 次）"), line.line);
+		assert.ok(line.line.includes("ssh failed (retried once)"), line.line);
 		assert.ok(!line.line.includes("FAILED"), line.line);
 	});
 
@@ -585,7 +585,11 @@ describe("SshRetry", () => {
 			(await runSteps(tree, [remoteStep("f", ["sh", "-c", "exit 0 # flaky"])], suiteCfg({ jobs: 1 }), null)).f,
 		);
 		// t104: a step ssh could not carry is rerun here and only the rerun decides (green here: not red, not infra)
-		assert.deepEqual([got.ok, got.infra, got.line.includes("本机重跑：ssh 传输失败")], [true, false, true], got.line);
+		assert.deepEqual(
+			[got.ok, got.infra, got.line.includes("rerun here: ssh transport failed")],
+			[true, false, true],
+			got.line,
+		);
 	});
 
 	test("a command exit other than 255 is not retried", async () => {
@@ -628,7 +632,7 @@ describe("Fallback", () => {
 		assert.deepEqual(failed, []);
 		assert.ok(existsSync(marker));
 		assert.ok(
-			out.some((l) => l.includes("远端不可达，本机跑")),
+			out.some((l) => l.includes("remote unreachable, running here")),
 			out.join("|"),
 		);
 		assert.ok(lines.length > 0);
@@ -1089,9 +1093,9 @@ describe("Interpreter", () => {
 		const step = remoteStep("n", [process.execPath, "-e", "console.log('ran')"]);
 		const res = must((await runSteps(tree, [step], suiteCfg({ node: "/nonexistent/node" }), shim)).n);
 		assert.equal(res.ok, true, res.line);
-		assert.ok(res.line.includes("本机重跑：远端没有 node"), res.line);
+		assert.ok(res.line.includes("rerun here: remote has no node"), res.line);
 		assert.ok(
-			lines.some((l) => l.includes("远端没有 node")),
+			lines.some((l) => l.includes("remote has no node")),
 			lines.join("|"),
 		);
 	});
@@ -1100,7 +1104,7 @@ describe("Interpreter", () => {
 		const { tree, shim } = remoteFixture();
 		const res = must((await runSteps(tree, [remoteStep("n", [process.execPath, "-e", "1"])], suiteCfg(), shim)).n);
 		assert.equal(res.ok, true, res.line);
-		assert.ok(!res.line.includes("本机重跑"), res.line);
+		assert.ok(!res.line.includes("rerun here"), res.line);
 	});
 });
 
@@ -1130,9 +1134,9 @@ describe("InfraClass", () => {
 		const steps = [remoteStep("p", ["python3", "-c", "print('local')"])];
 		const res = must((await runSteps(tree, steps, suiteCfg({ python: py }), shim)).p);
 		assert.equal(res.ok, true, res.line);
-		assert.ok(res.line.includes("本机重跑：远端基础设施错 rc 2"), res.line);
+		assert.ok(res.line.includes("rerun here: remote infrastructure error rc 2"), res.line);
 		assert.ok(
-			lines.some((l) => l.includes("远端基础设施错")),
+			lines.some((l) => l.includes("remote infrastructure error")),
 			lines.join("|"),
 		);
 		const [failed] = await remoteSuite(tree, steps, suiteCfg({ python: py }), shim);
@@ -1146,7 +1150,7 @@ describe("InfraClass", () => {
 		const steps = [remoteStep("p", ["python3", "-c", "pass"])];
 		const res = must((await runSteps(tree, steps, suiteCfg({ python: py }), shim)).p);
 		assert.equal(res.ok, true, res.line);
-		assert.ok(res.line.includes("本机重跑"), res.line);
+		assert.ok(res.line.includes("rerun here"), res.line);
 	});
 
 	test("an ordinary red stays a remote red", async () => {
@@ -1154,7 +1158,7 @@ describe("InfraClass", () => {
 		const steps = [remoteStep("b", ["python3", "-c", "import sys;sys.exit(3)"])];
 		const res = must((await runSteps(tree, steps, suiteCfg(), shim)).b);
 		assert.deepEqual([res.ok, res.rc], [false, 3]);
-		assert.ok(!res.line.includes("本机重跑"), res.line);
+		assert.ok(!res.line.includes("rerun here"), res.line);
 	});
 });
 
@@ -1230,7 +1234,7 @@ describe("Deps", () => {
 			[true, "checked", true, "from-dep", true, 1],
 			`${check.line} | ${imp.line} | ${py.line}`,
 		);
-		assert.ok(!check.line.includes("本机重跑") && !imp.line.includes("本机重跑"), check.line);
+		assert.ok(!check.line.includes("rerun here") && !imp.line.includes("rerun here"), check.line);
 		// the python step ran while npm was still installing: the deps link was not there yet
 		assert.equal(py.tail.at(-1), "False", `python waited for deps: ${py.line}`);
 	};
@@ -1261,7 +1265,10 @@ describe("Deps", () => {
 		]);
 		const res = must((await runSteps(f.tree, [step], suiteCfg({ npm: f.npm }), f.shim)).nolock);
 		assert.deepEqual([res.ok, f.starts()], [true, 0], res.line);
-		assert.ok(res.line.includes("本机重跑：远端依赖装不上（同步集没有 package-lock.json）"), res.line);
+		assert.ok(
+			res.line.includes("rerun here: remote dependencies failed to install (the sync set has no package-lock.json)"),
+			res.line,
+		);
 	});
 });
 

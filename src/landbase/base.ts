@@ -10,7 +10,7 @@ import { landLogJson, landRunLog, logEntry } from "../core/tree_process.ts";
 // Below landing, testpool, remote and dispatch: the Stop error, the seams a test replaces, the config reader, the git
 // runner and the tree's event-stream calls. landing/common.ts adds the peer and harness ports on the same `hooks`.
 
-export const STREAM_SUBJECT = "peer工具";
+export const STREAM_SUBJECT = "peer-tool";
 export const INDEX_LOCK_RETRIES = 5; // an internal ruling: another process's index.lock is waited out
 export const RETRY_WAIT_S = 2;
 const WRITE_VERBS = ["merge", "commit", "checkout", "add"];

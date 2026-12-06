@@ -183,9 +183,9 @@ export function table(plan: RoutingPlan): string[] {
 	const total = pythonKeys(plan.assign).length;
 	const note =
 		total && plan.missing === total
-			? "（无账本记录，仅按步数均分）"
+			? " (no ledger rows: steps split evenly by count)"
 			: plan.missing
-				? `（${plan.missing} 步无记录，按中位数 ${formatWhole(plan.fill)}s 估）`
+				? ` (${plan.missing} step(s) without ledger rows, estimated at the median ${formatWhole(plan.fill)}s)`
 				: "";
 	return [...lines, `router: predicted makespan ${formatWhole(plan.makespan)} s${note}`];
 }

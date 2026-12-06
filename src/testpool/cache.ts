@@ -94,7 +94,7 @@ async function writeTableCache(path: string, c: TableCache): Promise<void> {
 /**
  * With `cacheDir`, the index and HEAD parts persist across processes in `<cacheDir>/key_table.json`, keyed by the
  * index path, HEAD's sha and the index file's stat stamp; a hit runs `git diff-files` for the dirty set and no
- * ls-files／ls-tree. The dirty set is never cached: it is what an unstaged edit moves.
+ * ls-files/ls-tree. The dirty set is never cached: it is what an unstaged edit moves.
  */
 export async function keyTable(
 	root: string,

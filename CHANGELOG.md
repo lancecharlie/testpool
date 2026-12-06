@@ -4,6 +4,12 @@ Versions follow semantic versioning, and each release is the git tag `vX.Y.Z`. T
 
 While the version is 0.x, a breaking change bumps the minor number instead.
 
+## 0.6.5 - 2026-12-06
+
+Changed:
+- Every message testpool prints is in English. Lines that were in Chinese (the keyed, quick and cached-green lines of `suite`, `slot status` and slot waits, coverage verdicts, the remote fallback and machine lines, the router's estimate) now say the same in English, and the run summary drops its Chinese duplicate. The text of a step's `line` in `--json` changes accordingly; no field is added or removed.
+- The README's notes on where the code came from are replaced by a section on configuration and `ARCHITECTURE.md`.
+
 ## 0.6.4 - 2026-12-04
 
 Fixed:

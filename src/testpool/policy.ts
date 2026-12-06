@@ -56,11 +56,11 @@ export function decideStep(step: SuiteStep, options: DecisionOptions): StepDecis
 	}
 	if (options.quick && (step.kind === "test" || step.kind === "self") && !options.quickFloor?.includes(file)) {
 		if (!affected(step.keyFiles, new Set(options.changed ?? []))) {
-			return { verdict: "quick", info: `${step.label}: quick: 不受影响` };
+			return { verdict: "quick", info: `${step.label}: quick: not affected` };
 		}
 	}
 	if (options.key && !options.full && options.cached?.result === "clean") {
-		return { verdict: "skip", info: `缓存绿 ${step.label} ${String(options.cached.ts ?? "None")}` };
+		return { verdict: "skip", info: `cached green ${step.label} ${String(options.cached.ts ?? "None")}` };
 	}
 	return { verdict: "run", info: options.key };
 }

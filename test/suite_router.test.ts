@@ -56,7 +56,10 @@ test("missing and zero timings use the median rather than piling onto a zero-cos
 		{ k1: 10, k2: 10 },
 	);
 	assert.equal(plan.makespan, 30);
-	assert.equal(table(plan).at(-1), "router: predicted makespan 30 s（3 步无记录，按中位数 10s 估）");
+	assert.equal(
+		table(plan).at(-1),
+		"router: predicted makespan 30 s (3 step(s) without ledger rows, estimated at the median 10s)",
+	);
 });
 
 test("a plan with no timings declares that its estimates are guesses", () => {
@@ -70,7 +73,7 @@ test("a plan with no timings declares that its estimates are guesses", () => {
 	);
 	assert.equal(plan.fill, 1);
 	assert.equal(plan.missing, 2);
-	assert.match(table(plan).at(-1) ?? "", /无账本记录，仅按步数均分/);
+	assert.match(table(plan).at(-1) ?? "", /no ledger rows: steps split evenly by count/);
 });
 
 test("slot speeds scale duration and ties prefer remote runners", () => {

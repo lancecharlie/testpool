@@ -68,7 +68,7 @@ test("quick floor protects a step from quick filtering, but not from valid cache
 
 test("only the latest matching green result skips a keyed step, and full mode overrides it", () => {
 	const options = { requiredExists: true, key: "key", cached: { result: "clean", ts: "time" } };
-	assert.deepEqual(decideStep(step, options), { verdict: "skip", info: "缓存绿 test/a.ts time" });
+	assert.deepEqual(decideStep(step, options), { verdict: "skip", info: "cached green test/a.ts time" });
 	assert.equal(decideStep(step, { ...options, full: true }).verdict, "run");
 	assert.equal(decideStep(step, { ...options, key: null }).verdict, "run");
 	assert.equal(decideStep(step, { ...options, cached: { result: "findings" } }).verdict, "run");

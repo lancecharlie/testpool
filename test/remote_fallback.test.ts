@@ -184,9 +184,12 @@ test("npm ci failing on the remote: the node step is rerun here and not red", as
 		const r = got.n;
 		assert.ok(r, "no result for the node step");
 		assert.deepEqual([r.ok, r.infra, r.tail.at(-1)], [true, false, "here"], r.line);
-		assert.match(r.line, /本机重跑：远端依赖装不上（npm ci rc 1: npm error network ENOTFOUND/);
+		assert.match(
+			r.line,
+			/rerun here: remote dependencies failed to install \(npm ci rc 1: npm error network ENOTFOUND/,
+		);
 		assert.ok(
-			lines.some((l) => l.startsWith("远端依赖装不上")),
+			lines.some((l) => l.startsWith("remote dependencies failed to install")),
 			lines.join("\n"),
 		);
 	} finally {
@@ -430,7 +433,7 @@ test("another live machine takes the step first; the local command (red) never r
 		lines.some((l) => new RegExp(`^s: fallback ${HOST_A} -> ${HOST_B}`).test(l)),
 		lines.join("\n"),
 	);
-	assert.ok((got.s?.line ?? "").includes(`[换机重跑：${HOST_A} -> ${HOST_B}]`), got.s?.line);
+	assert.ok((got.s?.line ?? "").includes(`[rerun on another machine: ${HOST_A} -> ${HOST_B}]`), got.s?.line);
 });
 
 test("both machines broken: a step goes once to the peer and once here, then stops", async () => {
@@ -444,11 +447,11 @@ test("both machines broken: a step goes once to the peer and once here, then sto
 	assert.match(got.s?.line ?? "", /FAILED rc 255/);
 	assert.deepEqual(log, [A, B]);
 	assert.ok(
-		lines.some((l) => /fallback .* -> 本机/.test(l)),
+		lines.some((l) => /fallback .* -> local/.test(l)),
 		lines.join("\n"),
 	);
 	assert.ok(
-		lines.some((l) => /传输失败 1 步：换机重跑 0，退本机重跑 1/.test(l)),
+		lines.some((l) => /transport failed for 1 step\(s\): 0 rerun on another machine, 1 rerun here/.test(l)),
 		lines.join("\n"),
 	);
 });
@@ -463,7 +466,7 @@ test("a machine whose master broke gets no further steps", async () => {
 	assert.deepEqual(log, [A]);
 });
 
-// ---- review 云审 t104, round one ----
+// ---- cloud review t104, round one ----
 
 test("a peer's own silent 255 with its master still up is that step's verdict and does not condemn the peer (P2)", async () => {
 	const { got, log } = await onBrokenMasters({
@@ -483,7 +486,7 @@ test("a peer that cannot be synced is said once and the step goes home; a host=a
 	});
 	assert.equal(got.a?.ok, true, got.a?.line);
 	assert.ok(
-		lines.some((l) => /邻机 t-auto 同步失败/.test(l)),
+		lines.some((l) => /peer t-auto failed to sync/.test(l)),
 		lines.join("\n"),
 	);
 });
@@ -496,7 +499,7 @@ test("a peer that lacks the command is rerun here and is not counted as a moved 
 	});
 	assert.equal(got.a?.ok, true, got.a?.line);
 	assert.ok(
-		lines.some((l) => /换机重跑 0/.test(l)),
+		lines.some((l) => /0 rerun on another machine/.test(l)),
 		lines.join("\n"),
 	);
 });
@@ -519,7 +522,7 @@ test("a host=auto machine is named by its task, a fixed host by its address (P3)
 	assert.equal(laneName({ ...base, host: HOST_B, task: "x" }), HOST_B);
 });
 
-// ---- review 云审 t104, round two ----
+// ---- cloud review t104, round two ----
 
 // A mux client prints nothing when its master dies mid-step. The only witness is the master itself.
 test("a bare 255 after which the master is gone is ssh's: rerouted, and the machine takes no more steps (P1)", async () => {

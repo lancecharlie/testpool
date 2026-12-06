@@ -37,14 +37,14 @@ test("real runner on a half-covered file reports 50.00 and refuses under 80", ()
 	assert.equal(m.files[0]?.whole?.toFixed(2), "50.00");
 	assert.equal(m.files[0]?.changed?.toFixed(2), "50.00");
 	const v = coverageVerdict(["src/half.ts"], ["test/half.test.ts"], root, S, ALL);
-	assert.deepEqual(v.problems, ["src/half.ts 改动行 50.00% 整份 50.00% < 80"]);
-	assert.equal(v.lowest, "src/half.ts 改动行 50.00% 整份 50.00%");
+	assert.deepEqual(v.problems, ["src/half.ts changed lines 50.00% whole file 50.00% < 80"]);
+	assert.equal(v.lowest, "src/half.ts changed lines 50.00% whole file 50.00%");
 });
 
 test("the same file passes at a threshold of 50", () => {
 	const v = coverageVerdict(["src/half.ts"], ["test/half.test.ts"], root, { ...S, min: 50 }, ALL);
 	assert.deepEqual(v.problems, []);
-	assert.equal(v.lowest, "src/half.ts 改动行 50.00% 整份 50.00%");
+	assert.equal(v.lowest, "src/half.ts changed lines 50.00% whole file 50.00%");
 });
 
 test("exclude glob, test files and non-src paths are not measured", () => {
@@ -74,7 +74,7 @@ test("a file the tests never load counts as 0.00; no test file refuses", () => {
 		{ file: "src/b.ts", whole: null, changed: null },
 	]);
 	const v = coverageVerdict(["src/half.ts"], [], root, S, ALL);
-	assert.match(v.problems[0] ?? "", /^src\/half\.ts 改动行 0\.00% 整份 0\.00% < 80/);
+	assert.match(v.problems[0] ?? "", /^src\/half\.ts changed lines 0\.00% whole file 0\.00% < 80/);
 });
 
 test("a runner that writes no report is a problem, not green", () => {
@@ -106,13 +106,13 @@ test("whole file 30% and changed lines 100% passes with both numbers in the note
 	const lines: ChangedLines = new Map([["src/old.ts", new Set([1, 2, 3])]]);
 	const v = coverageVerdict(["src/old.ts"], ["t"], root, S, lines, fromLcov(LCOV_30));
 	assert.deepEqual(v.problems, []);
-	assert.equal(v.lowest, "src/old.ts 改动行 100.00% 整份 30.00%");
+	assert.equal(v.lowest, "src/old.ts changed lines 100.00% whole file 30.00%");
 });
 
-test("whole file 95% and changed lines 50% is refused and the reason says 改动行 50.00%", () => {
+test("whole file 95% and changed lines 50% is refused and the reason says changed lines 50.00%", () => {
 	const lines: ChangedLines = new Map([["src/hot.ts", new Set([19, 20])]]);
 	const v = coverageVerdict(["src/hot.ts"], ["t"], root, S, lines, fromLcov(LCOV_95));
-	assert.deepEqual(v.problems, ["src/hot.ts 改动行 50.00% 整份 95.00% < 80"]);
+	assert.deepEqual(v.problems, ["src/hot.ts changed lines 50.00% whole file 95.00% < 80"]);
 });
 
 test("changed lines that are all non-executable (comments) are null and not compared", () => {

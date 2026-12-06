@@ -113,7 +113,7 @@ test("ledger queries over the fixture ledger equal the recorded Python results",
 	assert.equal(fixture.queries.length, 99);
 });
 
-// The substring prefilter in checkRows (提速land空跑三) skips a line unparsed only when it cannot match: a check_id
+// The substring prefilter in checkRows (ticket: faster empty land run, 3) skips a line unparsed only when it cannot match: a check_id
 // written with a JSON escape still holds a backslash, and a check name JSON itself escapes falls back to parsing all.
 test("checkRows finds rows whose check_id is escaped in the JSON text and checks with characters JSON escapes", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "context-ledger-query-"));

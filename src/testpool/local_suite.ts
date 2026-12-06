@@ -207,10 +207,10 @@ export async function runLocalSuite(
 	const leftOut = plan.filter(({ decision }) => decision.verdict === "quick").map(({ step }) => step.label);
 	say(
 		options.quick
-			? `suite: quick（剔 ${leftOut.length} 步：${leftOut.join("、") || "无"}）`
+			? `suite: quick (left out ${leftOut.length} step(s): ${leftOut.join(", ") || "none"})`
 			: options.full
 				? "suite: full"
-				: "suite: keyed（上次绿的步按 blob 跳过）",
+				: "suite: keyed (a step green last time with the same key is skipped)",
 	);
 	const template = await mkdtemp(join(tmpdir(), "suite_empty_git_template_"));
 	try {
@@ -398,7 +398,7 @@ export async function runLocalSuite(
 		const tests = new Set(steps.filter((step) => step.kind === "test").map((step) => fileOf(step.label))).size;
 		const selfs = steps.filter((step) => step.kind === "self").length;
 		say(
-			`suite: ran ${ran} skipped ${skipped} of ${steps.length} step(s) (跳过 ${skipped} / 共 ${steps.length} 步)${options.quick ? `, ${quick} left out by --quick` : ""}: ${fixed} fixed, ${tests} test file(s), ${selfs} --self-test(s)`,
+			`suite: ran ${ran} skipped ${skipped} of ${steps.length} step(s)${options.quick ? `, ${quick} left out by --quick` : ""}: ${fixed} fixed, ${tests} test file(s), ${selfs} --self-test(s)`,
 		);
 		return {
 			failed: results.filter((result) => !result.ok).map((result) => result.label),

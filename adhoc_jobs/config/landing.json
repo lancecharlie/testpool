@@ -65,7 +65,7 @@
 				"source": "an internal ruling",
 				"since": "2026-10-21",
 				"usd_per_hour": 0.0908,
-				"usd_per_hour_source": "2026-11-02T03:47:42Z owner answered an internal ruling（aws-pricing.com 与 sparecores.com 一致：c7i-flex.large eu-north-1 按需 0.0908 USD/h）"
+				"usd_per_hour_source": "2026-11-02T03:47:42Z owner answered an internal ruling (aws-pricing.com and sparecores.com agree: c7i-flex.large eu-north-1 on demand 0.0908 USD/h)"
 			}
 		},
 		"source": "copied from context-infra landing.json 2026-11-05; enabled off and own tag so this project never touches context-infra machines"

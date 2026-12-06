@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-// The registry check cache's input log (option 甲: inputs recorded explicitly, not by an audit hook). Every read on the
+// The registry check cache's input log (option A: inputs recorded explicitly, not by an audit hook). Every read on the
 // check path imports its filesystem functions from here instead of node:fs; each call notes the path it touches in
 // the log of the run it belongs to (AsyncLocalStorage), and does nothing more outside a recorded run. A test fails
 // when a module on that path imports a read function from node:fs directly.

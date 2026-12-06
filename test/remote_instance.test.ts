@@ -1566,7 +1566,7 @@ test("RealAws: real aws up/down", (t) => {
 	t.skip("real AWS: needs REMOTE_SUITE_REAL_AWS=1 and suite-cli credentials; the arm starts a real billed instance");
 });
 
-// t32: after 「远端开机失败」 (cooldown) and 「远端不可达」 (auto answers nothing, fallback=local), planning keys each
+// t32: after "remote failed to boot" (cooldown) and "remote unreachable" (auto answers nothing, fallback=local), planning keys each
 // step and looks it up in the ledger before anything runs. lastRow per step re-parsed all of checks.jsonl, so a
 // landing with a 60 MB ledger and a few hundred steps sat at 100% CPU with no output for 24 min. One read per plan.
 const PLAN_STEPS = 400;
@@ -1628,14 +1628,16 @@ async function withPlanFixture(
 	const restoreRemote = setRemote({
 		loadCfg: () => cfg,
 		runner: async () => {
-			said.push("!!! 远端不可达，本机跑 ('auto' 没有应答；landing.remote.fallback=local)");
+			said.push("!!! remote unreachable, running here ('auto' does not answer; landing.remote.fallback=local)");
 			return "local";
 		},
 		effectiveJobs: async () => 1,
 		runSteps: async () => ({}),
 		runnerName: () => "remote:auto",
 		onRented: async (_c, run) => {
-			said.push("!!! 远端开机失败，本机跑 (not starting another for 30 more min (aws.boot_cooldown_s))");
+			said.push(
+				"!!! remote failed to boot, running here (not starting another for 30 more min (aws.boot_cooldown_s))",
+			);
 			return run();
 		},
 		...setup.remote,
@@ -1729,7 +1731,7 @@ test(
 				s.suite(td, td, "main", "b", s.opts({ jobs: 2 })),
 				/planning stopped after 10 s \(landing\.suite_timeout 5 s\) before step 1 of 400: keying the tree and reading the ledger/,
 			);
-			assert.ok(!said.some((l) => l.includes("缓存绿")), said.join("\n"));
+			assert.ok(!said.some((l) => l.includes("cached green")), said.join("\n"));
 		}),
 );
 
@@ -1995,7 +1997,7 @@ test(
 		assert.equal(r.error, null, String(r.error));
 		assert.deepEqual([r.got, where, members], [7, "remote", [null, "landing-3"]]);
 		assert.ok(
-			r.said.some((l) => l.includes("landing-2") && l.includes("开机失败")),
+			r.said.some((l) => l.includes("landing-2") && l.includes("failed to boot")),
 			r.said.join("\n"),
 		);
 		assert.equal(r.said.filter((l) => / up [0-9.]+ h x 0\.0908 USD\/h = /.test(l)).length, 2, r.said.join("\n"));
@@ -2058,7 +2060,7 @@ test(
 			});
 			assert.equal(r.error, null, String(r.error));
 			assert.equal(where, want, r.said.join("\n"));
-			assert.equal(r.said.filter((l) => l.includes("没有应答")).length, 2, r.said.join("\n"));
+			assert.equal(r.said.filter((l) => l.includes("does not answer")).length, 2, r.said.join("\n"));
 		}
 	}),
 );

@@ -1,6 +1,6 @@
 # testpool
 
-A test-suite runner that runs node:test, pytest, Jest, Vitest, go test and cargo test locally, and node:test across rented AWS machines, copied out of `context-infra` (`eea17b4021`) on 2026-11-05. The copy is one-way: nothing here syncs with the source, and the source keeps its own copy.
+A test-suite runner that runs node:test, pytest, Jest, Vitest, go test and cargo test locally, and node:test across rented AWS machines.
 
 It finds a repository's tests, runs them in parallel with per-step timeouts, and reports one result. By default it skips a test whose inputs have not changed since its last green run, for every tool it runs.
 
@@ -222,44 +222,12 @@ testpool logs path [--root <repo>]
 testpool logs gc [--dry-run]
 ```
 
-## What came along
+## Configuration and code
 
-| module | role |
-|---|---|
-| `src/testpool/local_suite.ts`, `step.ts`, `policy.ts`, `profile.ts`, `native.ts` | discover, select and run steps |
-| `src/testpool/dep_graph.ts`, `dep_graph_cache.ts`, `cache.ts` | import closures and cache keys |
-| `src/testpool/router.ts` | plan steps across runners (used by `suite --remote`) |
-| `src/testpool/slot.ts`, `src/cli/suite_slot.ts` | machine-wide semaphore on concurrent suites |
-| `src/testpool/coverage.ts` | changed-line coverage verdict (library only: no CLI) |
-| `src/testpool/python_scan.ts`, `tools/pyscan.py` | closures for Python test files |
-| `src/ledger/record.ts`, `queries.ts`, `src/testpool/ledger.ts` | results ledger (`checks.jsonl`) |
-| `src/testpool/suite.ts` | the routed suite: step planning, local and remote batches, fallback to this machine |
-| `src/remote/instance.ts`, `src/cli/remote_instance.ts` | rent and destroy AWS machines, expiry watcher, usage estimate |
-| `src/remote/suite.ts`, `src/cli/remote_suite.ts`, `adhoc_jobs/remote_suite/setup.sh` | sync a tree, run steps over ssh, machine setup |
-| `src/mcp/server.ts`, `src/cli/testpool.ts` | the MCP server and the one command (new here) |
-| `src/core/`, `src/landbase/base.ts`, `src/config/loader.ts` | shared helpers, seams and the config reader |
+Settings are JSON files in `adhoc_jobs/config/` of the testpool checkout, each key holding a `value`, its `source` and a `note`: `landing.json` (workers, timeouts, slots, the remote block), `tests.json`, `cache.json` and `log.json`. The node:test globs (`landing.tests`) come from the repository under test when it has its own `adhoc_jobs/config/landing.json`, else from testpool's. Write values inline: a `$pool` pointer is rejected.
 
-## What stayed behind
+`testpool slot` lets `landing.suite_slots` suites (2 by default) run at once on one machine; the slots are lock files under `~/.local/share/testpool/suite_slots`, or `$SUITE_SLOTS_DIR`.
 
-- `src/landing/`: merging and landing branches.
-- `src/cron/`: the nightly run.
-- `src/registry/`, `src/store/`, `src/dispatch/`, `src/stream/`: registry checks, the sqlite stores, agent dispatch and the event stream.
+How the code is organised, what one run does and what is kept between runs are in `ARCHITECTURE.md`. testpool was split out of a larger private project, and some code comments still cite its rulings and tickets; they record why code is the way it is and need no lookup.
 
-## What differs from the source
-
-1. `config/loader.ts` rejects `$pool` pointers, because the sqlite pool store did not come along. Write config values inline.
-2. `ledger/record.ts` takes `knownChecks` instead of reading `registry.tsv`. Rows are marked `unregistered` only when a caller passes it.
-3. `pythonError` moved from `registry/roles.ts` to `core/python_text.ts`.
-4. Slots default to `~/.local/share/testpool/suite_slots`, so this project and context-infra do not share the 2-slot cap. Set `SUITE_SLOTS_DIR` to share it.
-5. `testpool/suite.ts` lost the drift and table checks, fixed steps, the code index check and the sqlite run log, and now always tests the tree it is given.
-6. `tests.tsv` is gone, so its per-test columns are too: `in_suite`, `shard`, `hermetic`, `runner=local` and `retry_once`. `landing.remote.local_only` and `landing.retry_once` in `landing.json` replace the last two; the others have no replacement.
-7. `suite --remote` is new. It is the entry point context-infra's landing used to provide.
-8. Remote state moved to `~/.local/share/testpool/remote_suite`, and the instance tag is `purpose=testpool-suite`.
-9. Caches moved out of the repository under test into per-project directories with a lifecycle, the shared `~/.local/share/check-ledger` fallback is gone, and green results now expire. Run logs are new.
-10. `--yes`, `--json` on `suite`, `cache` and `logs`, the `testpool` command and the MCP server are new.
-11. Tests that needed removed code were removed, not rewritten. A few were adapted to this repository's paths or the new `knownChecks` option.
-
-## Inherited names
-
-Config still lives at `adhoc_jobs/config/` (`landing.json`, `tests.json`), and code comments cite rulings and tickets of the project it was copied from.
 `npm test` needs the tree committed, because whole-tree keys read tracked files.

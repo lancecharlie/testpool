@@ -244,7 +244,9 @@ export async function withSlot<T>(options: SlotOptions, body: () => Promise<T>):
 			if (performance.now() - lastSaid >= sayEvery) {
 				const ahead =
 					holders(directory, n).filter((holder) => holder !== null).length + earlierWaiters(directory, began, me);
-				say(`等槽 ${options.name ?? "suite"} ${Math.trunc(Date.now() / 1000 - began)} s，前面 ${ahead} 个`);
+				say(
+					`waiting for a slot: ${options.name ?? "suite"} ${Math.trunc(Date.now() / 1000 - began)} s, ${ahead} ahead`,
+				);
 				lastSaid = performance.now();
 			}
 			await sleep(pollMs, undefined, options.signal ? { signal: options.signal } : {});
@@ -263,8 +265,8 @@ export function slotStatus(repo: string, env: NodeJS.ProcessEnv): string {
 	const held = holders(directory, n);
 	const waiting = waiters(directory);
 	return [
-		`套件槽 ${held.filter((holder) => holder !== null).length}/${n} 在用，等待 ${waiting.length}`,
-		...held.map((holder, i) => `  slot${i}: ${holder === null ? "空闲" : `持有者 ${holder}`}`),
-		...waiting.map((pid) => `  等待者 ${pid}`),
+		`suite slots ${held.filter((holder) => holder !== null).length}/${n} in use, ${waiting.length} waiting`,
+		...held.map((holder, i) => `  slot${i}: ${holder === null ? "free" : `held by ${holder}`}`),
+		...waiting.map((pid) => `  waiting ${pid}`),
 	].join("\n");
 }

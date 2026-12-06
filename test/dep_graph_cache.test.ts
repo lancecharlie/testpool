@@ -213,7 +213,7 @@ test("a pattern outside the stamped tree is globbed on every run", async () => {
 	}
 });
 
-// A land preview worktree is new on every run, so its own .claude/data is always empty (提速land空跑三): closure
+// A land preview worktree is new on every run, so its own .claude/data is always empty (ticket: faster empty land run, 3): closure
 // files are also kept in the main worktree's .claude/store and read from any worktree of the same repository,
 // each hit re-checked against the reading worktree's own probes.
 test("a linked worktree reads the closure another checkout stored, and its own probes still decide", async () => {

@@ -336,7 +336,9 @@ export async function runner(c: SuiteCfg, shim: string | null): Promise<"remote"
 	if (c.fallback !== "local" && c.fallback !== "refuse")
 		throw new Error(`landing.remote.fallback must be local or refuse, not ${pythonRepr(c.fallback)}`);
 	if (rentedElsewhere) {
-		landSay("!!! 远端被另一把落地占用，本机跑 (landing.remote: the task's machine is claimed by a live landing)");
+		landSay(
+			"!!! remote claimed by another landing, running here (landing.remote: the task's machine is claimed by a live landing)",
+		);
 		return "local";
 	}
 	if (await reachable(c, shim)) return "remote";
@@ -344,7 +346,9 @@ export async function runner(c: SuiteCfg, shim: string | null): Promise<"remote"
 		throw new RemoteUnreachable(
 			`remote suite host ${pythonRepr(c.host)} is unreachable and landing.remote.fallback is refuse`,
 		);
-	landSay(`!!! 远端不可达，本机跑 (${pythonRepr(c.host)} 没有应答；landing.remote.fallback=local)`);
+	landSay(
+		`!!! remote unreachable, running here (${pythonRepr(c.host)} does not answer; landing.remote.fallback=local)`,
+	);
 	return "local";
 }
 
@@ -381,8 +385,8 @@ export function result(label: string, rc: number | null, tail: string[], seconds
 	const last = (tail.at(-1) ?? "").slice(0, 120);
 	// kept for direct callers: runSteps reroutes a 255 that ssh itself reported (transportFailure) before it gets here
 	if (rc === SSH_FAIL && retried)
-		return { ok, line: `${label}: ssh 失败（重试 1 次）  ${last}`, elapsed: seconds, rc, tail, infra: true };
-	const note = retried ? "（ssh 重试 1 次后）" : "";
+		return { ok, line: `${label}: ssh failed (retried once)  ${last}`, elapsed: seconds, rc, tail, infra: true };
+	const note = retried ? " (after one ssh retry)" : "";
 	return {
 		ok,
 		line: `${label}: ${ok ? "ok" : `FAILED rc ${rc}`}${note}  ${last}`,
@@ -408,7 +412,7 @@ export async function effectiveJobs(t: Transport, c: SuiteCfg, jobs: number): Pr
 	if (c.jobs) return Math.max(1, Math.trunc(Number(c.jobs)));
 	const n = await remoteNproc(t, c);
 	if (!n) {
-		landSay(`远端核数读不到，并发取 ${Math.min(jobs, SAFE_JOBS)}`);
+		landSay(`cannot read the remote's core count, using ${Math.min(jobs, SAFE_JOBS)} jobs`);
 		return Math.max(1, Math.min(jobs, SAFE_JOBS));
 	}
 	return Math.max(1, Math.min(jobs, n));
@@ -579,16 +583,21 @@ export async function runSteps(
 	// node_modules (needs_deps) wait
 	// a node project (package.json synced) whose package-lock is not in the sync set has nothing to install from: its
 	// node/npm steps would go red on the remote with `Cannot find module` (no infra marker), so they rerun here
-	// (ci carry-line-testinfra 审查二 F1); a tree without package.json has no dependencies to miss
+	// (ci carry-line-testinfra review 2 F1); a tree without package.json has no dependencies to miss
 	const key = todo.some(([, argv]) => needsDeps(argv)) ? lockKey(tree, files) : null;
 	const wantsDeps = key !== null || (todo.some(([, argv]) => needsDeps(argv)) && files.includes("package.json"));
 	const depsP: Promise<Deps> = key
 		? ensureDeps(t, c, rel, key)
-		: Promise.resolve(wantsDeps ? { ok: false, line: "同步集没有 package-lock.json" } : { ok: true, line: "" });
-	if (wantsDeps) void depsP.then((d) => landSay(d.ok ? d.line : `远端依赖装不上（${d.line}），node 步退回本机跑`));
+		: Promise.resolve(
+				wantsDeps ? { ok: false, line: "the sync set has no package-lock.json" } : { ok: true, line: "" },
+			);
+	if (wantsDeps)
+		void depsP.then((d) =>
+			landSay(d.ok ? d.line : `remote dependencies failed to install (${d.line}), node steps run here instead`),
+		);
 	const width = await effectiveJobs(t, c, jobs);
 	const hasNode = todo.some(([, argv]) => stepRuntime(argv) === "node") ? await remoteHasNode(t, c) : true;
-	if (!hasNode) landSay(`远端没有 node（${c.node} --version 不通），node 步退回本机跑`);
+	if (!hasNode) landSay(`remote has no node (${c.node} --version failed), node steps run here instead`);
 	const flight = new Flight(tree, files, { name: laneName(c), t, c, rel, deps: depsP }, key, shim, jobs);
 	await flight.begin();
 	let next = 0;
@@ -598,13 +607,13 @@ export async function runSteps(
 			if (!step) break;
 			const [label, argv] = step;
 			if (!hasNode && stepRuntime(argv) === "node") {
-				out[label] = await rerunHere(tree, step, "远端没有 node");
+				out[label] = await rerunHere(tree, step, "remote has no node");
 				continue;
 			}
 			if (needsDeps(argv)) {
 				const deps = await depsP;
 				if (!deps.ok) {
-					out[label] = await rerunHere(tree, step, `远端依赖装不上（${deps.line}）`);
+					out[label] = await rerunHere(tree, step, `remote dependencies failed to install (${deps.line})`);
 					continue;
 				}
 			}
@@ -702,7 +711,12 @@ class Flight {
 	async run(step: RemoteStep): Promise<Res> {
 		const [label, argv, env] = step;
 		if (this.dead.has(this.primary.t))
-			return this.reroute(step, this.primary, "该机 ssh master 已判死，不再排步", null);
+			return this.reroute(
+				step,
+				this.primary,
+				"this machine's ssh master is judged dead, no more steps go to it",
+				null,
+			);
 		const key = slotKey(this.primary.c);
 		takeSlot(key);
 		let a: Attempt;
@@ -712,7 +726,12 @@ class Flight {
 			freeSlot(key);
 		}
 		if (!(await this.carried(this.primary, a)))
-			return this.reroute(step, this.primary, lastLine(a.tail) || "rc 255，ssh master 已不是开始时那个", a.seconds);
+			return this.reroute(
+				step,
+				this.primary,
+				lastLine(a.tail) || "rc 255, the ssh master is no longer the one it started with",
+				a.seconds,
+			);
 		return this.settle(label, step, a, this.primary);
 	}
 
@@ -748,8 +767,8 @@ class Flight {
 	private async settle(label: string, step: RemoteStep, a: Attempt, lane: Lane): Promise<Res> {
 		const { p, tail } = a;
 		if (isInfra(a)) {
-			landSay(`${label}: 远端基础设施错 rc ${p.status}（${lastLine(tail)}），退回本机重跑`);
-			return this.here(step, `远端基础设施错 rc ${p.status}`);
+			landSay(`${label}: remote infrastructure error rc ${p.status} (${lastLine(tail)}), rerunning here`);
+			return this.here(step, `remote infrastructure error rc ${p.status}`);
 		}
 		this.count(lane.name);
 		return p.timedOut
@@ -762,7 +781,7 @@ class Flight {
 	}
 
 	private here(step: RemoteStep, why: string): Promise<Res> {
-		this.count("本机");
+		this.count("local");
 		return rerunHere(this.tree, step, why);
 	}
 
@@ -781,7 +800,9 @@ class Flight {
 				return { name: laneName(m), t, c: m, rel, deps, gate: { id, limit } };
 			} catch (error) {
 				if (!(error instanceof RemoteUnreachable)) throw error;
-				landSay(`邻机 ${laneName(m)} 同步失败，不改道到它：${error.message.split("\n")[0]?.slice(0, 200)}`);
+				landSay(
+					`peer ${laneName(m)} failed to sync, not rerouting to it: ${error.message.split("\n")[0]?.slice(0, 200)}`,
+				);
 				return null;
 			}
 		})();
@@ -809,12 +830,14 @@ class Flight {
 	private async reroute(step: RemoteStep, from: Lane, why: string, spent: number | null): Promise<Res> {
 		const [label, argv, env] = step;
 		this.broken++;
-		const used = spent === null ? "" : `，已用 ${spent.toFixed(1)}s`;
+		const used = spent === null ? "" : `, ${spent.toFixed(1)}s spent`;
 		let origin = from.name;
 		let reason = why;
 		const alt = await this.livePeer(argv);
 		if (alt) {
-			landSay(`${label}: fallback ${origin} -> ${alt.name}（ssh 传输失败，换机重跑${used}）：${why}`);
+			landSay(
+				`${label}: fallback ${origin} -> ${alt.name} (ssh transport failed, rerun on another machine${used}): ${why}`,
+			);
 			let b: Attempt;
 			try {
 				b = await this.attempt(alt, argv, env);
@@ -825,21 +848,21 @@ class Flight {
 				const r = await this.settle(label, step, b, alt);
 				if (isInfra(b)) return r;
 				this.moved++;
-				return { ...r, line: `${r.line}  [换机重跑：${from.name} -> ${alt.name}]` };
+				return { ...r, line: `${r.line}  [rerun on another machine: ${from.name} -> ${alt.name}]` };
 			}
 			origin = alt.name;
 			reason = lastLine(b.tail);
 		}
 		this.home++;
-		landSay(`${label}: fallback ${origin} -> 本机（ssh 传输失败，退本机重跑${used}）：${reason}`);
-		return this.here(step, `ssh 传输失败 ${reason}`);
+		landSay(`${label}: fallback ${origin} -> local (ssh transport failed, rerun here${used}): ${reason}`);
+		return this.here(step, `ssh transport failed ${reason}`);
 	}
 
 	sayTotals() {
 		if (!this.broken) return;
-		const spread = [...this.ran].map(([name, n]) => `${name} ${n}`).join("，");
+		const spread = [...this.ran].map(([name, n]) => `${name} ${n}`).join(", ");
 		landSay(
-			`ssh 传输失败 ${this.broken} 步：换机重跑 ${this.moved}，退本机重跑 ${this.home}；runner 分布（本次 runSteps）：${spread}`,
+			`ssh transport failed for ${this.broken} step(s): ${this.moved} rerun on another machine, ${this.home} rerun here; runners (this runSteps): ${spread}`,
 		);
 	}
 }
@@ -853,7 +876,7 @@ async function runOneHere(tree: string, [label, argv, env]: RemoteStep): Promise
 // rerun_here(): a step the remote could not run, run on this machine; the line says why it came back.
 async function rerunHere(tree: string, step: RemoteStep, why: string): Promise<Res> {
 	const r = await runOneHere(tree, step);
-	return { ...r, here: why, line: `${r.line}  [本机重跑：${why}]` };
+	return { ...r, here: why, line: `${r.line}  [rerun here: ${why}]` };
 }
 
 async function runHere(tree: string, steps: readonly RemoteStep[]): Promise<Record<string, Res>> {
@@ -876,7 +899,7 @@ export async function remoteSuite(
 		where === "remote" ? await runSteps(tree, steps, c, shim, jobs) : await runHere(tree, steps);
 	const failed: string[] = [];
 	const lines: string[] = [];
-	if (where === "local") lines.push(`远端不可达，本机跑 (${steps.length} 步)`);
+	if (where === "local") lines.push(`remote unreachable, running here (${steps.length} step(s))`);
 	for (const [label] of steps) {
 		const r = got[label];
 		if (!r) lines.push(`${label}: skipped=local_only`);
@@ -1007,7 +1030,7 @@ async function onFleet<T>(c: SuiteCfg, n: number, run: () => Promise<T>): Promis
 	for (const m of got)
 		if (m.error)
 			landSay(
-				`!!! 远端 ${taskOf(m.task)} 开机失败，那一份步本机跑 (${(m.error.message.split("\n")[0] ?? "").slice(0, 200)})`,
+				`!!! remote ${taskOf(m.task)} failed to boot, its share of steps runs here (${(m.error.message.split("\n")[0] ?? "").slice(0, 200)})`,
 			);
 	const live = got.filter((m): m is FleetMember & { state: State } => m.state !== null);
 	if (live.length < got.length && c.fallback === "refuse") {
@@ -1033,7 +1056,7 @@ async function onFleet<T>(c: SuiteCfg, n: number, run: () => Promise<T>): Promis
 				// biome-ignore lint/correctness/noUnsafeFinally: as in the one-machine teardown, a non-AWS failure wins
 				if (!(error instanceof AwsError)) throw error;
 				landSay(
-					`!!! 远端 ${taskOf(m.task)} 销毁失败，实例可能还在跑，手动 \`testpool remote down --task ${taskOf(m.task)}\` (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
+					`!!! remote ${taskOf(m.task)} failed to terminate and may still be running; run \`testpool remote down --task ${taskOf(m.task)}\` (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
 				);
 			}
 		}
@@ -1051,12 +1074,14 @@ export const remoteBackend: RemoteBackend = {
 		if (fleet === null || shim !== null) return runner(c as SuiteCfg, shim);
 		const answering: SuiteCfg[] = [];
 		for (const m of fleet) if (await reachable(m, shim)) answering.push(m);
-		for (const m of fleet) if (!answering.includes(m)) landSay(`!!! 远端 ${taskOf(m.task)} 没有应答，那一份步本机跑`);
+		for (const m of fleet)
+			if (!answering.includes(m))
+				landSay(`!!! remote ${taskOf(m.task)} does not answer, its share of steps runs here`);
 		fleet = answering;
 		if (answering.length) return "remote";
 		if (c.fallback === "refuse")
 			throw new RemoteUnreachable("no remote machine of the fleet answers and landing.remote.fallback is refuse");
-		landSay("!!! 远端不可达，本机跑 (no machine of the fleet answers; landing.remote.fallback=local)");
+		landSay("!!! remote unreachable, running here (no machine of the fleet answers; landing.remote.fallback=local)");
 		return "local";
 	},
 	members: (c, shim) => (fleet === null || shim !== null ? [c] : fleet),
@@ -1086,7 +1111,9 @@ export const remoteBackend: RemoteBackend = {
 			up(c as SuiteCfg);
 		} catch (error) {
 			if (error instanceof InstanceInUse) {
-				landSay(`!!! 远端被另一把落地占用，本机跑 (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`);
+				landSay(
+					`!!! remote claimed by another landing, running here (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
+				);
 				const before = rentedElsewhere;
 				rentedElsewhere = true;
 				try {
@@ -1101,7 +1128,7 @@ export const remoteBackend: RemoteBackend = {
 					1,
 					`remote suite machine could not be started and landing.remote.fallback is refuse: ${error.message}`,
 				);
-			landSay(`!!! 远端开机失败，本机跑 (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`);
+			landSay(`!!! remote failed to boot, running here (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`);
 		}
 		try {
 			return await run();
@@ -1120,7 +1147,7 @@ export const remoteBackend: RemoteBackend = {
 				// biome-ignore lint/correctness/noUnsafeFinally: Python raises from the same finally: a failed teardown that is not an AWS refusal wins over the suite result
 				if (!(error instanceof AwsError)) throw error;
 				landSay(
-					`!!! 远端销毁失败，实例可能还在跑，手动 \`testpool remote down\` (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
+					`!!! remote failed to terminate and may still be running; run \`testpool remote down\` (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
 				);
 			}
 		}
