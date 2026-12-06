@@ -4,6 +4,11 @@ Versions follow semantic versioning, and each release is the git tag `vX.Y.Z`. T
 
 While the version is 0.x, a breaking change bumps the minor number instead.
 
+## 0.7.1 - 2026-12-06
+
+Fixed:
+- The lock file pins `cross-spawn` 7.1.2 (was 7.0.6), which the MCP SDK uses to start a pinned release's server. 7.0.x allowed command and argument injection on Windows (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). No other change.
+
 ## 0.7.0 - 2026-12-06
 
 testpool is an MCP server only. The `testpool` command and every CLI under `src/cli/` are gone; each capability they had is an MCP tool or argument, and the tools run inside the server's process instead of starting a CLI child per call.
