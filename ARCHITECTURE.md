@@ -1,6 +1,6 @@
 # Architecture
 
-How testpool is put together: what happens during one run, which module owns which part, and what it keeps on disk between runs. What each tool does for a user is in `README.md`; this file is for reading or changing the code.
+How testpool is put together: what happens during one run, which module owns which part, and what it keeps on disk between runs. What each tool does for a user is in [docs/tools.md](docs/tools.md); this file is for reading or changing the code.
 
 ## The shape in one paragraph
 
