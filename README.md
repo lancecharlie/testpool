@@ -64,12 +64,25 @@ No tracer is loaded with `--no-cache`, with `--remote`, or for a test that has n
 
 `not_cacheable` in JSON counts the tests that cannot be skipped next time either, `not_cacheable_tests` names them, and the run says why for each.
 
+## Install
+
+Requires Node >= 22.19 and git. Python 3 is needed only for Python test scanning (`tools/pyscan.py`).
+
+```sh
+git clone https://github.com/lancecharlie/testpool.git
+cd testpool
+npm ci
+npm link               # puts testpool and testpool-mcp on PATH, pointing at this checkout
+testpool --version
+```
+
+testpool runs from its TypeScript sources, and Node does not strip types from files under `node_modules`, so it runs from a clone: `npm install -g` of a packed copy fails with `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`. To update, `git pull && npm ci` in the clone. How the code is organised is in `ARCHITECTURE.md`.
+
 ## Use
 
 ```sh
-npm install
-npm run check          # biome + tsc
-npm test               # this project's own tests
+npm run check          # biome + tsc, in the clone
+npm test               # this project's own tests, in the clone
 
 testpool suite --root <repo> --list              # show what would run, and with which tool
 testpool suite --root <repo> --runner pytest      # choose the tool instead of detecting it
@@ -169,8 +182,6 @@ This keeps results free of leftovers from this machine and from earlier runs. It
 Before turning it on, set `landing.remote.aws` to your own AWS profile, security group and key pair. Machines and local state are kept apart from other tools (tag `purpose=testpool-suite`, state in `~/.local/share/testpool/remote_suite`). `down` revokes the ssh rule it added to the security group, so give testpool a group of its own if another tool uses the same one.
 
 The real AWS and ssh tests are skipped by default. `REMOTE_SUITE_REAL_AWS=1` turns on the arm that starts a billed instance.
-
-Requires Node >= 22.19 and git. Python 3 is needed only for Python test scanning (`tools/pyscan.py`).
 
 ## Caches
 
