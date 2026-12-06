@@ -110,13 +110,62 @@ async function until(what: string, check: () => boolean, ms = 30_000): Promise<v
 }
 
 describe("testpool MCP server", () => {
-	it("points an agent at the CLI's help, by a path that runs", async () => {
+	it("tells an agent where everything is, with no command line to fall back on", async () => {
 		const instructions = (await connect()).getInstructions() ?? "";
-		assert.match(instructions, /testpool --help/);
-		const file = /node (\S+testpool\.ts) --help/.exec(instructions)?.[1] ?? "";
-		const help = spawnSync(process.execPath, [file, "--help"], { encoding: "utf8" });
-		assert.equal(help.status, 0, help.stderr);
-		assert.match(help.stdout, /slot +limit how many suites/);
+		assert.match(instructions, /testpool_slot_run/);
+		assert.match(instructions, /slot/);
+		assert.doesNotMatch(instructions, /--help|CLI|shell/);
+	});
+
+	// Every capability the command line had (0.6.x), by the tool and argument that now carries it.
+	it("covers everything the command line did", async () => {
+		const { tools } = await (await connect()).listTools();
+		const args = (name: string) => Object.keys(tools.find((t) => t.name === name)?.inputSchema.properties ?? {});
+		const covered: [string, string, string | null][] = [
+			["suite", "testpool_suite", null],
+			["suite --list", "testpool_list", null],
+			["suite --runner", "testpool_suite", "runner"],
+			["suite --jobs", "testpool_suite", "jobs"],
+			["suite --timeout", "testpool_suite", "timeout_seconds"],
+			["suite --no-cache", "testpool_suite", "cache"],
+			["suite --full", "testpool_suite", "full"],
+			["suite --ledger", "testpool_suite", "ledger"],
+			["suite globs", "testpool_suite", "globs"],
+			["suite --remote --yes", "testpool_remote_shared", "confirm_cost"],
+			["slot run -- testpool suite", "testpool_suite", "slot"],
+			["slot run -- COMMAND", "testpool_slot_run", "command"],
+			["slot run --slot-name", "testpool_slot_run", "slot_name"],
+			["slot status", "testpool_slot_status", null],
+			["remote doctor", "testpool_remote_doctor", "local_shim"],
+			["remote up --dry-run", "testpool_remote_up", "dry_run"],
+			["remote up --keep-minutes", "testpool_remote_up", "keep_minutes"],
+			["remote down --dry-run", "testpool_remote_down", "dry_run"],
+			["remote run --tail", "testpool_remote_run", "tail"],
+			["remote suite --only", "testpool_remote_suite", "only"],
+			["remote verify PATTERN", "testpool_remote_verify", "globs"],
+			["remote verify --keep-minutes", "testpool_remote_verify", "keep_minutes"],
+			["remote --task", "testpool_remote_run", "task"],
+			["cache status", "testpool_cache_status", null],
+			["cache gc --dry-run", "testpool_cache_gc", "dry_run"],
+			["cache clear --all", "testpool_cache_clear", "all"],
+			["logs list --limit", "testpool_logs_list", "limit"],
+			["logs show RUN", "testpool_logs_show", "run"],
+			["logs show --raw", "testpool_logs_show", "raw"],
+			["logs gc --dry-run", "testpool_logs_gc", "dry_run"],
+			["--use VERSION", "testpool_suite", "version"],
+		];
+		for (const [was, name, arg] of covered) {
+			assert.ok(
+				tools.some((t) => t.name === name),
+				`${was}: no ${name}`,
+			);
+			if (arg) assert.ok(args(name).includes(arg), `${was}: ${name} has no ${arg}`);
+		}
+		// logs path: the directory comes with every list
+		const root = repo({ "a.test.ts": GREEN });
+		const client = await connect();
+		const listed = await call(client, "testpool_logs_list", { root });
+		assert.match(listed.body.result.directory, /runs$/);
 	});
 
 	it("lists every tool with a description, and marks what destroys", async () => {
@@ -126,6 +175,7 @@ describe("testpool MCP server", () => {
 			"testpool_cache_gc",
 			"testpool_cache_status",
 			"testpool_list",
+			"testpool_logs_gc",
 			"testpool_logs_list",
 			"testpool_logs_show",
 			"testpool_remote_doctor",
@@ -135,6 +185,8 @@ describe("testpool MCP server", () => {
 			"testpool_remote_suite",
 			"testpool_remote_up",
 			"testpool_remote_verify",
+			"testpool_slot_run",
+			"testpool_slot_status",
 			"testpool_suite",
 		]);
 		for (const tool of tools) assert.ok((tool.description ?? "").length > 20, tool.name);
@@ -392,6 +444,68 @@ describe("testpool MCP server", () => {
 		assert.equal(none.isError, true);
 	});
 
+	it("returns a log file as written, and applies log retention", async () => {
+		const client = await connect();
+		const root = repo({ "a.test.ts": GREEN });
+		await call(client, "testpool_suite", { root });
+		const raw = await call(client, "testpool_logs_show", { root, raw: true });
+		const lines = String(raw.body.result.raw)
+			.trim()
+			.split("\n")
+			.map((l) => JSON.parse(l));
+		assert.equal(lines[0].kind, "run_start");
+		assert.equal(lines.at(-1).kind, "run_end");
+		const gc = await call(client, "testpool_logs_gc", { dry_run: true });
+		assert.equal(gc.isError, false);
+		assert.equal(gc.body.result.dry_run, true);
+		assert.ok(Array.isArray(gc.body.result.removed));
+		assert.equal(typeof gc.body.result.retain_days, "number");
+	});
+
+	it("runs a command in a suite slot, passing its exit code and its last lines", async () => {
+		const client = await connect();
+		const root = repo({ "a.test.ts": GREEN });
+		const ran = await call(client, "testpool_slot_run", {
+			root,
+			command: ["sh", "-c", "echo one; echo two; echo three; exit 7"],
+			tail: 2,
+		});
+		assert.equal(ran.isError, true);
+		assert.equal(ran.body.exit_code, 7);
+		assert.deepEqual(ran.body.result.tail, ["two", "three"]);
+		const green = await call(client, "testpool_slot_run", { root, command: ["true"] });
+		assert.equal(green.body.exit_code, 0);
+		const status = await call(client, "testpool_slot_status", {});
+		assert.equal(status.body.result.in_use, 0);
+		assert.ok(status.body.result.slots >= 1);
+	});
+
+	it("shows a slot held by a running command, and frees it after", async () => {
+		const client = await connect();
+		const root = repo({ "a.test.ts": GREEN });
+		const flag = join(sandbox, "slot-held");
+		const go = join(sandbox, "slot-go");
+		const running = call(client, "testpool_slot_run", {
+			root,
+			command: ["sh", "-c", `touch "${flag}"; while [ ! -e "${go}" ]; do sleep 0.05; done`],
+			slot_name: "held",
+		});
+		await until("the command to start", () => existsSync(flag));
+		const held = await call(client, "testpool_slot_status", {});
+		assert.equal(held.body.result.in_use, 1);
+		writeFileSync(go, "");
+		assert.equal((await running).body.exit_code, 0);
+		assert.equal((await call(client, "testpool_slot_status", {})).body.result.in_use, 0);
+	});
+
+	it("runs a suite inside a slot", async () => {
+		const client = await connect();
+		const root = repo({ "a.test.ts": GREEN });
+		const run = await call(client, "testpool_suite", { root, slot: "suite" });
+		assert.equal(run.isError, false);
+		assert.equal(run.body.result.total, 1);
+	});
+
 	it("sees and clears caches, needing exactly one target", async () => {
 		const client = await connect();
 		const root = repo({ "a.test.ts": GREEN });
@@ -513,11 +627,22 @@ describe("testpool MCP server", () => {
 	});
 
 	it("runs the release a call names, and keeps its gates", async () => {
+		// A release whose server answers every call with what it was asked.
 		const source = join(sandbox, "releases");
-		mkdirSync(join(source, "src/cli"), { recursive: true });
+		mkdirSync(join(source, "src/mcp"), { recursive: true });
 		writeFileSync(
-			join(source, "src/cli/testpool.ts"),
-			'process.stdout.write(JSON.stringify({ argv: process.argv.slice(2) }) + "\\n");\n',
+			join(source, "src/mcp/server.ts"),
+			`import { createInterface } from "node:readline";
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+for await (const line of createInterface({ input: process.stdin })) {
+	const m = JSON.parse(line);
+	if (m.method === "initialize")
+		send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "r", version: "1.0.0" } } });
+	else if (m.method === "tools/call")
+		send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: JSON.stringify({ testpool_version: "1.0.0", tool: m.params.name, args: m.params.arguments }) }] } });
+	else if (m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, result: {} });
+}
+`,
 		);
 		writeFileSync(join(source, "package.json"), '{"name":"f","version":"0.0.0","type":"module"}\n');
 		writeFileSync(
@@ -542,28 +667,26 @@ describe("testpool MCP server", () => {
 		const root = repo({ "a.test.ts": GREEN });
 		const pinned = await call(client, "testpool_suite", { root, version: "1.0.0" });
 		assert.equal(pinned.body.testpool_version, "1.0.0");
-		assert.equal(pinned.body.result.argv[0], "suite");
-		assert.ok(!pinned.body.result.argv.includes("--no-cache"));
+		assert.equal(pinned.body.tool, "testpool_suite");
+		assert.deepEqual(pinned.body.args, { root });
 		const uncached = await call(client, "testpool_suite", { root, version: "1.0.0", cache: false });
-		assert.ok(uncached.body.result.argv.includes("--no-cache"));
+		assert.deepEqual(uncached.body.args, { root, cache: false });
 		const cache = await call(client, "testpool_cache_status", { version: "1.0.0" });
-		assert.deepEqual(cache.body.result.argv, ["cache", "status", "--json"]);
-		const doctor = await call(client, "testpool_remote_doctor", { version: "1.0.0" });
-		assert.equal(doctor.body.result.argv[0], "remote");
-		const logs = await call(client, "testpool_logs_list", { root, version: "1.0.0" });
-		assert.equal(logs.body.result.argv[0], "logs");
+		assert.equal(cache.body.tool, "testpool_cache_status");
 		const unknown = await call(client, "testpool_suite", { root, version: "9.9.9" });
 		assert.equal(unknown.isError, true);
 		assert.match(JSON.stringify(unknown.body.stderr), /no release 9\.9\.9/);
 		assert.equal((await call(client, "testpool_suite", { root, version: "latest" })).isError, true);
 		const paid = await call(client, "testpool_remote_up", { version: "1.0.0" });
 		assert.match(paid.body.refused, /confirm_cost/);
+		const both = await call(client, "testpool_cache_clear", { version: "1.0.0" });
+		assert.match(both.body.refused, /exactly one/);
 		const current = await call(client, "testpool_cache_status", {});
 		assert.equal(current.body.testpool_version, VERSION);
 		assert.ok(Array.isArray(current.body.result.projects));
 	});
 
-	it("keeps stdout to protocol messages while a CLI prints", async () => {
+	it("keeps stdout to protocol messages while tests print", async () => {
 		const root = repo({
 			"a.test.ts": `import { test } from "node:test";\ntest("loud", () => { console.log("noise"); });\n`,
 			"b.test.ts": RED,

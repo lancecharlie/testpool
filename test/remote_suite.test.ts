@@ -15,7 +15,6 @@ import { getPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { remoteSuiteMain } from "../src/cli/remote_suite.ts";
 import { parseJsonText, pythonKeys } from "../src/core/python_text.ts";
 import {
 	AwsError,
@@ -60,6 +59,8 @@ import {
 	taskCfg,
 } from "../src/remote/suite.ts";
 import { opts, RemoteUnreachable, suiteSteps } from "../src/testpool/suite.ts";
+import { remoteDown, remoteUp } from "../src/tools/remote.ts";
+import { toolRun } from "./helpers/tool_call.ts";
 import { sh } from "./support/git.ts";
 import { withHooks } from "./support/hooks.ts";
 
@@ -69,7 +70,6 @@ import { withHooks } from "./support/hooks.ts";
 // after each test.
 
 const PY = "python3";
-const REMOTE_CLI = fileURLToPath(new URL("../src/cli/remote_suite.ts", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const FAKE_AWS_SCRIPT = String.raw`#!/usr/bin/env python3
@@ -364,11 +364,9 @@ function stubWatcher(): string[][] {
 	return started;
 }
 
-function runCli(args: string[], cfg: unknown, extra: NodeJS.ProcessEnv = {}) {
-	return spawnSync(process.execPath, [REMOTE_CLI, ...args], {
-		encoding: "utf8",
-		env: { ...process.env, REMOTE_SUITE_CFG: JSON.stringify(cfg), ...extra },
-	});
+// One remote tool function in its own process, with this config; what it printed is in stderr.
+function runTool(name: string, args: Record<string, unknown>, cfg: unknown, extra: NodeJS.ProcessEnv = {}) {
+	return toolRun(name, args, { env: { ...process.env, REMOTE_SUITE_CFG: JSON.stringify(cfg), ...extra } });
 }
 
 interface RunJson {
@@ -691,11 +689,11 @@ describe("Doctor", () => {
 		const { tree, shim } = remoteFixture();
 		const cmd = [PY, "-c", "print(*range(100), sep=chr(10))"];
 		for (const [tail, want] of [
-			[[], 40],
-			[["--tail", "100"], 100],
+			[{}, 40],
+			[{ tail: 100 }, 100],
 		] as const) {
-			const p = runCli(["run", "--tree", tree, "--local-shim", shim, "--json", ...tail, "--", ...cmd], suiteCfg());
-			assert.equal((parseJsonText(p.stdout) as RunJson).tail.length, want, p.stdout + p.stderr);
+			const p = runTool("remote_run", { root: tree, shim, command: cmd, ...tail }, suiteCfg());
+			assert.equal((p.result as RunJson).tail.length, want, p.stdout + p.stderr);
 		}
 	});
 
@@ -709,41 +707,36 @@ describe("Doctor", () => {
 
 // ---- Cli ----
 
-describe("Cli", () => {
-	test("run prints the command's tail last and exits with its rc", () => {
+describe("Tools", () => {
+	test("run ends its tail with the command's last line and exits with its rc", () => {
 		const { tree, shim } = remoteFixture();
-		let p = runCli(
-			["run", "--tree", tree, "--local-shim", shim, "--", PY, "-c", "print('first');print('last')"],
+		let p = runTool(
+			"remote_run",
+			{ root: tree, shim, command: [PY, "-c", "print('first');print('last')"] },
 			suiteCfg(),
 		);
-		assert.deepEqual([p.status, p.stdout.trim().split("\n").at(-1)], [0, "last"], p.stdout + p.stderr);
-		p = runCli(["run", "--tree", tree, "--local-shim", shim, "--", PY, "-c", "raise SystemExit(5)"], suiteCfg());
+		assert.deepEqual([p.status, (p.result as RunJson).tail.at(-1)], [0, "last"], p.stdout + p.stderr);
+		p = runTool("remote_run", { root: tree, shim, command: [PY, "-c", "raise SystemExit(5)"] }, suiteCfg());
 		assert.equal(p.status, 5);
 	});
 
-	test("run --json has rc, tail and seconds", () => {
+	test("run has rc, tail and seconds", () => {
 		const { tree, shim } = remoteFixture();
-		const p = runCli(
-			["run", "--tree", tree, "--local-shim", shim, "--json", "--", PY, "-c", "print('z')"],
-			suiteCfg(),
-		);
-		const d = parseJsonText(p.stdout) as RunJson;
+		const p = runTool("remote_run", { root: tree, shim, command: [PY, "-c", "print('z')"] }, suiteCfg());
+		const d = p.result as RunJson;
 		assert.deepEqual([d.rc, d.tail.at(-1)], [0, "z"]);
 		assert.ok(pythonKeys(d).includes("seconds"));
 	});
 
-	test("suite --json runs land steps and marks local-only", async () => {
+	test("suite runs land steps and marks local-only", async () => {
 		// the tree is this repository's own checkout, so the steps are the suite's real enumeration (nothing copied here);
 		// the label is taken from that enumeration, not written down: a hardcoded one went empty once the file left the suite
 		const { shim } = remoteFixture();
 		const { steps } = await suiteSteps(REPO_ROOT, REPO_ROOT, [], opts({ full: true }));
 		const label = steps.find((s) => s.argv)?.label;
 		assert.ok(label, "the suite enumerates no step on this checkout");
-		const p = runCli(
-			["suite", "--tree", REPO_ROOT, "--local-shim", shim, "--json", "--only", label],
-			suiteCfg({ local_only: [label] }),
-		);
-		const rows = parseJsonText(p.stdout) as { label: string; skipped?: string }[];
+		const p = runTool("remote_suite", { root: REPO_ROOT, shim, only: [label] }, suiteCfg({ local_only: [label] }));
+		const rows = p.result as { label: string; skipped?: string }[];
 		assert.deepEqual(
 			rows.map((r) => r.label),
 			[label],
@@ -781,35 +774,39 @@ describe("HostAuto", () => {
 		assert.equal(await runner(suiteCfg({ host: "auto", fallback: "local" }), null), "local");
 	});
 
-	test("doctor has an instance line and up --dry-run prints the aws command", async () => {
+	test("doctor has an instance line and up with dry_run prints the aws command", async () => {
 		withState();
 		const [, lines] = await doctor(suiteCfg({ host: "auto" }), null);
 		assert.equal(lines[0], "instance: n/a (landing.remote.aws is not set)");
-		const p = runCli(["up", "--dry-run"], {
-			enabled: true,
-			host: "auto",
-			aws: {
-				profile: "p",
-				region: "r",
-				instance_type: "t",
-				on_demand: true,
-				security_group: "sg",
-				key_name: "k",
-				tag: "purpose=suite",
+		const p = runTool(
+			"remote_up",
+			{ dryRun: true },
+			{
+				enabled: true,
+				host: "auto",
+				aws: {
+					profile: "p",
+					region: "r",
+					instance_type: "t",
+					on_demand: true,
+					security_group: "sg",
+					key_name: "k",
+					tag: "purpose=suite",
+				},
 			},
-		});
+		);
 		assert.equal(p.status, 0, p.stderr);
-		assert.ok(p.stdout.includes("+ aws ec2 run-instances"), p.stdout);
-		assert.ok(!p.stdout.includes("market"), p.stdout);
+		assert.ok(p.stderr.includes("+ aws ec2 run-instances"), p.stderr);
+		assert.ok(!p.stderr.includes("market"), p.stderr);
 	});
 });
 
 // ---- OnDemandFixes: a machine always has a deadline, doctor probes the ip in instance.json ----
 
 describe("OnDemandFixes", () => {
-	async function cliVerb(f: Fake, verb: string): Promise<number> {
+	async function cliVerb(f: Fake, verb: "up" | "down"): Promise<number> {
 		setEnv("REMOTE_SUITE_CFG", JSON.stringify(f.cfg));
-		return quiet(() => remoteSuiteMain(verb === "down" ? [verb] : [verb, "--yes"]));
+		return (await quiet(() => (verb === "down" ? remoteDown({}) : remoteUp({})))).code;
 	}
 	const deadlineGap = () => {
 		const st = must(readInstanceState());
@@ -836,10 +833,10 @@ describe("OnDemandFixes", () => {
 		near(deadlineGap(), 90 * 60, 10);
 	});
 
-	test("up --dry-run prints the deadline", () => {
+	test("up with dry_run prints the deadline", () => {
 		const f = fake();
-		const p = runCli(["up", "--dry-run"], f.cfg);
-		assert.ok(p.stdout.includes("deadline"), p.stdout + p.stderr);
+		const p = runTool("remote_up", { dryRun: true }, f.cfg);
+		assert.ok(p.stderr.includes("deadline"), p.stdout + p.stderr);
 	});
 
 	test("an instance past its deadline is terminated by doctor and by the next up with one line said", async () => {
@@ -979,8 +976,8 @@ describe("TaskMachines", () => {
 		const f = machines();
 		setEnv("REMOTE_SUITE_CFG", JSON.stringify(tcfg(f)));
 		stubWatcher();
-		assert.equal(await quiet(() => remoteSuiteMain(["up", "--yes", "--task", "alpha", "--keep-minutes", "0"])), 0);
-		assert.equal(await quiet(() => remoteSuiteMain(["down", "--task", "alpha"])), 0);
+		assert.equal((await quiet(() => remoteUp({ task: "alpha", keepMinutes: 0 }))).code, 0);
+		assert.equal((await quiet(() => remoteDown({ task: "alpha" }))).code, 0);
 		const exits = cmdLog(f).filter((c) => c.startsWith("ssh -O exit"));
 		assert.equal(exits.length, 1, cmdLog(f).join("\n"));
 		assert.ok((exits[0] ?? "").includes("suite@203.0.113.1"));
@@ -992,17 +989,17 @@ describe("TaskMachines", () => {
 		assert.ok(last.includes("suite@203.0.113.1"));
 	});
 
-	test("cli up and down take a task and leave the others", async () => {
+	test("up and down take a task and leave the others", async () => {
 		const f = machines();
 		setEnv("REMOTE_SUITE_CFG", JSON.stringify(tcfg(f)));
 		stubWatcher();
-		const main = (...a: string[]) => quiet(() => remoteSuiteMain(a));
-		assert.equal(await main("up", "--yes", "--task", "alpha", "--keep-minutes", "0"), 0);
-		assert.equal(await main("up", "--yes", "--task", "beta", "--keep-minutes", "0"), 0);
-		assert.equal(await main("down", "--task", "alpha"), 0);
+		const upTask = async (task: string) => (await quiet(() => remoteUp({ task, keepMinutes: 0 }))).code;
+		assert.equal(await upTask("alpha"), 0);
+		assert.equal(await upTask("beta"), 0);
+		assert.equal((await quiet(() => remoteDown({ task: "alpha" }))).code, 0);
 		assert.equal(readInstanceState("alpha"), null);
 		assert.notEqual(readInstanceState("beta"), null);
-		assert.equal(await main("up", "--yes", "--task", "a/b", "--keep-minutes", "0"), 3); // a bad name is refused before any aws call
+		assert.equal(await upTask("a/b"), 3); // a bad name is refused before any aws call
 		assert.equal(f.calls("ec2", "run-instances").length, 2);
 	});
 });

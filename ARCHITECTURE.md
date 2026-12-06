@@ -1,33 +1,36 @@
 # Architecture
 
-How testpool is put together: what happens during one run, which module owns which part, and what it keeps on disk between runs. What each command does for a user is in `README.md`; this file is for reading or changing the code.
+How testpool is put together: what happens during one run, which module owns which part, and what it keeps on disk between runs. What each tool does for a user is in `README.md`; this file is for reading or changing the code.
 
 ## The shape in one paragraph
 
-testpool is a TypeScript program that Node runs from source (no build step; Node ≥ 22.19 strips the types). One command, `testpool`, dispatches to a CLI per tool (`suite`, `slot`, `remote`, `cache`, `logs`, `mcp`). A local `suite` run asks each test tool to list its own tests, turns every file (or go/cargo package) into a *step*, computes a content key per step, skips steps whose key matches a recent green in the project's ledger, runs the rest as separate processes in parallel, decides from each tool's printed summary whether a step really ran and passed, and appends the results to the ledger. The remote modules add rented AWS machines on top of the same steps; the MCP server exposes all of it to agents by running the CLIs as child processes.
+testpool is an MCP server, a TypeScript program that Node runs from source (no build step; Node ≥ 22.19 strips the types). `src/mcp/server.ts` serves 17 tools over stdio and runs each call inside the server's own process, as a function from `src/tools/`; there is no command line. A local `testpool_suite` run asks each test tool to list its own tests, turns every file (or go/cargo package) into a *step*, computes a content key per step, skips steps whose key matches a recent green in the project's ledger, runs the rest as separate processes in parallel, decides from each tool's printed summary whether a step really ran and passed, and appends the results to the ledger. The remote modules add rented AWS machines on top of the same steps; their tools run in one worker thread of the server, because they wait synchronously on aws and ssh.
 
 ## Layers
 
-Arrows point from importer to imported. Checked against all 157 relative imports in `src/`: no module imports one in a layer above it, except one type-only import (`testpool/ledger.ts` takes the `SuiteLedger` and `TraceStore` interfaces it implements from `local_suite.ts`; nothing is loaded at run time).
+Arrows point from importer to imported. Checked against all 173 relative imports in `src/`: no module imports one in a layer above it, except one type-only import (`testpool/ledger.ts` takes the `SuiteLedger` and `TraceStore` interfaces it implements from `local_suite.ts`; nothing is loaded at run time).
 
 ```mermaid
 flowchart TD
-  entry["entry<br/>cli/testpool.ts · mcp/server.ts"]
-  cli["CLIs<br/>cli/suite.ts · remote_suite.ts · remote_instance.ts · suite_slot.ts · cache.ts · logs.ts"]
-  remote["remote machines<br/>remote/instance.ts · suite.ts · verify.ts"]
+  entry["entry<br/>mcp/server.ts"]
+  worker["remote worker thread<br/>mcp/remote_worker.ts"]
+  tools["tools<br/>tools/suite.ts · remote.ts · slot.ts · cache.ts · logs.ts · outcome.ts"]
+  remote["remote machines<br/>remote/instance.ts · suite.ts · verify.ts · expire_watcher.ts"]
   routed["routed suite<br/>testpool/suite.ts · router.ts"]
-  local["local run<br/>testpool/local_suite.ts · step.ts · policy.ts · profile.ts"]
-  discover["discovery and keys<br/>testpool/runners.ts · native.ts · dep_graph.ts · dep_graph_cache.ts · python_scan.ts · cache.ts"]
+  local["local run<br/>testpool/local_suite.ts · step.ts"]
+  discover["discovery and keys<br/>testpool/policy.ts · profile.ts · runners.ts · native.ts · dep_graph.ts · dep_graph_cache.ts · python_scan.ts · cache.ts"]
   records["records<br/>testpool/ledger.ts · ledger/record.ts · ledger/queries.ts · testpool/slot.ts · coverage.ts"]
   base["base<br/>core/* · config/loader.ts · landbase/base.ts"]
   tracers["tracers, loaded into test processes<br/>testpool/node_trace/trace.mjs · pytest_plugin/testpool_trace.py"]
 
-  entry -. runs as main script or child process .-> cli
-  cli --> remote
-  cli --> routed
-  cli --> local
-  cli --> discover
-  cli --> records
+  entry --> tools
+  entry -. worker_threads .-> worker
+  worker --> tools
+  tools --> remote
+  tools --> routed
+  tools --> local
+  tools --> discover
+  tools --> records
   remote --> routed
   remote --> local
   remote --> records
@@ -42,8 +45,9 @@ flowchart TD
   discover -. NODE_OPTIONS / -p .-> tracers
 ```
 
-- **entry.** `cli/testpool.ts` imports only `core/version.ts` and `core/pin.ts`; it sets `process.argv` and `import()`s the chosen CLI, so a tool behaves exactly as when started directly. `--use VERSION` runs a released tag unpacked under `~/.local/share/testpool/versions`. `mcp/server.ts` imports only `core/version.ts`: each MCP tool spawns the matching CLI with `--json` and returns its result, because the CLIs own stdout and call `process.exit`.
-- **CLIs** parse flags, start the run log, install signal handlers and print. `cli/suite.ts` loads the remote modules with a dynamic `import()` only for `--remote`, so a local run never loads them.
+- **entry.** `mcp/server.ts` declares the tools and their argument schemas, applies each tool's gate (`confirm_cost`, arguments that contradict), and runs the call. Many calls share the process, so what used to be per process is per call, carried by `AsyncLocalStorage` (`core/call_context.ts`): the `AbortSignal` that cancels it, where its printed lines go, and its run log. The server routes `process.stdout` and `process.stderr` to the current call (progress notifications, the tail a failed reply returns, the run log's `out` rows); outside a call both go to stderr, so stdout carries only the protocol. `runProcess` (`core/process.ts`) takes the call's signal, so cancelling one call stops its processes and no other's. A call with `version` goes to that release's own MCP server (`core/pin.ts`), started from the tag unpacked under `~/.local/share/testpool/versions`, and its reply comes back as it is.
+- **remote worker.** `mcp/remote_worker.ts` runs the `testpool_remote_*` tools in one `worker_threads` thread, one call at a time: their code is synchronous where its Python original was (aws and ssh through `spawnSync`, sleeps while a machine boots), and in the server's own thread it would stop every other call. Machine claims are keyed by pid, so remote calls are serialized. The thread posts each printed line back as it is printed; an `abort` message cancels the call.
+- **tools** are one function per tool returning an `Outcome` (`{code, value}`): the exit code the reply carries as `exit_code`, and the value it carries as `result`. Messages for a person are printed. `tools/suite.ts` loads the remote modules with a dynamic `import()` only for `testpool_remote_shared`, so a local run never loads them.
 - **base.** `core/` holds helpers with no testpool policy (processes, git, globs, paths, the run log, the cache directory). `config/loader.ts` reads `adhoc_jobs/config/*.json`. `core` and `config` import each other (the cache and log policies are configurable), and together they import nothing above them. `landbase/base.ts` holds the seams tests replace for the routed and remote paths.
 - **tracers** import nothing from `src/`. testpool loads them into the processes it starts and reads the files they write.
 
@@ -51,28 +55,28 @@ flowchart TD
 
 ```mermaid
 sequenceDiagram
-  participant CLI as cli/suite.ts
+  participant T as tools/suite.ts
   participant R as runners.ts
   participant L as local_suite.ts
   participant K as cache.ts
   participant D as ledger (checks.jsonl, traces.json)
   participant P as test process
-  CLI->>R: discoverSteps(root, globs)
+  T->>R: discoverSteps(root, globs)
   R->>R: detect tools, ask each to list its tests
-  R-->>CLI: steps (argv, key inputs, trace or tool cache)
-  CLI->>L: runLocalSuite(steps, ledger)
+  R-->>T: steps (argv, key inputs, trace or tool cache)
+  T->>L: runLocalSuite(steps, ledger)
   loop plan, for every step
     L->>K: stepKey(key files)
     L->>D: lastRow(label, key)
     D-->>L: green under 14 days old?
   end
-  par up to --jobs workers
+  par up to jobs workers
     L->>P: spawn argv, tracer env, timeout
     P-->>L: exit code, output, trace file
   end
   L->>K: key from what the trace read
   L->>D: append one row per step, save traces
-  L-->>CLI: failed, ran, skipped, not_cacheable
+  L-->>T: failed, ran, skipped, not_cacheable
 ```
 
 1. **Discover** (`testpool/runners.ts`, `discoverSteps`). `detectRunners` looks for signs of each tool (config files, dependencies, test scripts); none means node:test. Each tool lists its own tests (`pytest --collect-only`, `jest --listTests`, `vitest list`, `go list`, `cargo metadata`), and node:test uses `landing.tests` globs (`test/*.test.ts` by default, `testpool/profile.ts`). The output is a list of `SuiteStep` (`testpool/policy.ts`): a label, an argv, a `counted` check, and what can key it.
@@ -86,14 +90,14 @@ sequenceDiagram
 5. **Re-key after the run.** For a traced step, `readTrace` merges the per-process lines. The trace counts only if every process that started also ended and none reported something it could not see (a directory listing, an untraced child process, a worker thread). The key is then recomputed over static closure ∪ traced files. Any keyed file modified during the run leaves the step unkeyed, so its green is not stored.
 6. **Record.** One `suite_step` row per step is appended to the ledger, and `traces.json` is saved (read again and merged, so two concurrent runs of one project lose at most a rerun). Steps that cannot be keyed next time are returned as `notCacheable` and printed with the reason.
 
-`testpool slot` (`testpool/slot.ts`) is separate: it holds one of N `flock`ed slot files so several suites on one machine queue instead of oversubscribing it.
+The suite slots (`testpool/slot.ts`, behind `slot` on `testpool_suite` and `testpool_slot_run`) are separate: a call holds one of N `flock`ed slot files so several suites on one machine queue instead of oversubscribing it. Waiter files are named by pid, and `pid.N` for a process's later waits, since one server can wait for several slots at once.
 
 ## Remote runs
 
-- `remote/instance.ts` rents, tracks and destroys EC2 instances through the `aws` CLI. A machine can be started with `shutdown -h +N` in its user data, so it stops itself even if testpool dies, and a detached watcher (`cli/remote_instance.ts`) destroys it at the deadline.
+- `remote/instance.ts` rents, tracks and destroys EC2 instances through the `aws` CLI. A machine can be started with `shutdown -h +N` in its user data, so it stops itself even if testpool dies, and a detached watcher (`remote/expire_watcher.ts`, its own process in its own session, so it outlives the server) destroys it at the deadline.
 - `remote/suite.ts` syncs the tree (tracked plus untracked-not-ignored files, rsync over one ssh master connection) and runs steps there. A shim directory can replace ssh for tests.
-- `testpool/suite.ts` is the routed suite behind `suite --remote`: it plans steps across this machine and the rented ones, using past durations from the ledger (`router.ts`). Steps a machine cannot run fall back to this machine. Rented machines load no tracer, so routed runs key node:test by imports alone, and reuse greens only with `--cache` or `--ledger`.
-- `remote/verify.ts` checks one clean commit on a machine made for that run, then destroys it. `verified` is true only when every test it can find ran and passed there.
+- `testpool/suite.ts` is the routed suite behind `testpool_remote_shared`: it plans steps across this machine and the rented ones, using past durations from the ledger (`router.ts`). Steps a machine cannot run fall back to this machine. Rented machines load no tracer, so routed runs key node:test by imports alone, and reuse greens only with `cache` or `ledger`.
+- `remote/verify.ts` checks one clean commit on a machine made for that run, then destroys it. `result.verified` is true only when every test it can find ran and passed there.
 
 Nothing in `testpool/` imports `remote/`, so the local path can be read and tested without AWS.
 
@@ -101,10 +105,10 @@ Nothing in `testpool/` imports `remote/`, so the local path can be read and test
 
 | what | where | written by | format |
 |---|---|---|---|
-| results ledger | `<cache root>/projects/<name>-<hash>/ledger/checks.jsonl`, or `$CHECK_LEDGER_DIR`, or `--ledger DIR` | `ledger/record.ts` | one JSON line per step: `check_id: "suite_step"`, `note` (the label), `blob` (the key), `result` (`clean`, `findings`, `skipped`), `elapsed` (seconds), `ts`, `run_ts` |
+| results ledger | `<cache root>/projects/<name>-<hash>/ledger/checks.jsonl`, or `$CHECK_LEDGER_DIR`, or `ledger` | `ledger/record.ts` | one JSON line per step: `check_id: "suite_step"`, `note` (the label), `blob` (the key), `result` (`clean`, `findings`, `skipped`), `elapsed` (seconds), `ts`, `run_ts` |
 | last traces | `traces.json` beside `checks.jsonl` | `testpool/ledger.ts` | `{version, traces: {label: [files]}}`; a new `TRACE_VERSION` drops every earlier trace |
 | key table and import closures | the same project directory | `testpool/cache.ts`, `dep_graph_cache.ts` | JSON, rebuilt on any mismatch |
-| run logs | `<state root>/projects/<name>-<hash>/runs/<time>-<pid>-<tool>.jsonl` | `core/run_log.ts` | every printed line, step and AWS call of one invocation, credentials redacted |
+| run logs | `<state root>/projects/<name>-<hash>/runs/<time to the ms>-<pid>-<tool>.jsonl` | `core/run_log.ts` | every printed line, step and AWS call of one tool call (or one expiry watcher), credentials redacted |
 | remote state | `~/.local/share/testpool/remote_suite` | `remote/instance.ts` | instance records; machines tagged `purpose=testpool-suite` |
 | suite slots | `~/.local/share/testpool/suite_slots` or `$SUITE_SLOTS_DIR` | `testpool/slot.ts` | lock files |
 
@@ -116,9 +120,9 @@ The cache root is `$TESTPOOL_CACHE_DIR`, else `$XDG_CACHE_HOME/testpool`, else `
 - **An exit code of 0 is not a pass on its own.** Each tool's `counted*` check must see a test that ran.
 - **The key is files only.** Interpreter and toolchain versions and environment variables are not part of it; go's own cache is the exception.
 - **Reads on the keyed path go through `core/recorded_fs.ts`**, not `node:fs` directly, so the inputs a cached check depends on are recorded. A test fails when a module on that path imports a read function from `node:fs`.
-- **Only `remote` commands spend money.** They need `--yes` (or MCP `confirm_cost: true`); `suite --remote` also needs `landing.remote.enabled: true`.
+- **Only `testpool_remote_*` tools spend money.** The server refuses them without `confirm_cost: true` (the free `local_shim` and `dry_run` aside), before any release runs them; `testpool_remote_shared` also needs `landing.remote.enabled: true`.
 - **The version lives only in `package.json`** (`core/version.ts` reads it), and each release is tagged `vX.Y.Z`.
 
 ## Tests
 
-`test/*.test.ts` run under `node --test` (`npm test`), with throwaway cache and state directories. Most tests build their repositories in temporary directories (`test/support/repo.ts`); static fixtures are in `test/fixtures/`. `test/fake_machine/` stands in for ssh and the `aws` CLI, so the remote paths are tested without AWS. The real-AWS arm runs only with `REMOTE_SUITE_REAL_AWS=1`. `npm run check` runs biome and `tsc --noEmit`.
+`test/*.test.ts` run under `node --test` (`npm test`), with throwaway cache and state directories. Most tests build their repositories in temporary directories (`test/support/repo.ts`); static fixtures are in `test/fixtures/`. Tests that need a process of their own call a tool through `test/helpers/tool_call.ts`: `toolCall` makes one MCP call to a fresh server, `toolRun` runs one `src/tools` function in its own process and returns its whole value; `test/mcp.test.ts` drives the server through the SDK's client. `test/fake_machine/` stands in for ssh and the `aws` CLI, so the remote paths are tested without AWS. The real-AWS arm runs only with `REMOTE_SUITE_REAL_AWS=1`. `npm run check` runs biome and `tsc --noEmit`.

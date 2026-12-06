@@ -1,8 +1,25 @@
 # Changelog
 
-Versions follow semantic versioning, and each release is the git tag `vX.Y.Z`. The public interface is the CLI's commands, options and exit codes, the fields of its `--json` output, and the MCP tools, their parameters and reply fields. Removing or changing any of these is a major release, adding one is a minor release, and a fix is a patch.
+Versions follow semantic versioning, and each release is the git tag `vX.Y.Z`. The public interface is the MCP tools, their parameters, exit codes and reply fields (up to 0.6.x it also held the CLI's commands, options and `--json` fields). Removing or changing any of these is a major release, adding one is a minor release, and a fix is a patch.
 
 While the version is 0.x, a breaking change bumps the minor number instead.
+
+## 0.7.0 - 2026-12-06
+
+testpool is an MCP server only. The `testpool` command and every CLI under `src/cli/` are gone; each capability they had is an MCP tool or argument, and the tools run inside the server's process instead of starting a CLI child per call.
+
+Removed:
+- The `testpool` command (`package.json` `bin` has `testpool-mcp` only), `testpool --use`, `testpool --version` and the npm scripts `suite`, `suite-slot`, `cache`, `logs` and `remote`. Register the server with `claude mcp add --scope user testpool -- node <clone>/src/mcp/server.ts`; a pinned release is `version` on any call. Where each command went: `suite` → `testpool_suite` (`--list` → `testpool_list`, `--remote --yes` → `testpool_remote_shared` with `confirm_cost`), `slot run -- testpool suite` → `slot` on `testpool_suite`, `slot run -- CMD` → `testpool_slot_run`, `slot status` → `testpool_slot_status`, `remote <verb>` → `testpool_remote_<verb>`, `cache <verb>` → `testpool_cache_<verb>`, `logs list|show|gc` → `testpool_logs_list|show|gc` (`--raw` → `raw`, `logs path` → `directory` in `testpool_logs_list`).
+
+Added:
+- `testpool_slot_status`, `testpool_slot_run` and `testpool_logs_gc`; `slot` on `testpool_suite`; `raw` on `testpool_logs_show`; `directory` in `testpool_logs_list`'s result.
+- A successful reply carries `warnings` when the call's run log could not be written.
+
+Changed:
+- Calls run in the server's process: `testpool_list` answers in about 1 ms where 0.6.5 took 153 ms, `testpool_logs_list` 0.3 ms (104), `testpool_cache_status` 5 ms (92), a cached `testpool_suite` 47 ms (207); medians of 10 calls on a repository with one node:test file. The remote tools run in one worker thread of the server, one call at a time.
+- `version` forwards the call, without `version`, to that release's own MCP server, and returns its reply as it is. The server answers nothing else while a release named for the first time installs.
+- Run log files are named to the millisecond (`20261206T072229123Z-<pid>-<tool>.jsonl`), since one process writes many; one log is one tool call. Older names are still read and pruned.
+- `testpool_remote_shared` refuses `cache: false` together with a `ledger`, as `suite --remote` did; 0.6.5's server dropped `cache: false` there.
 
 ## 0.6.5 - 2026-12-06
 

@@ -24,8 +24,8 @@ import { keyTable, stepKey } from "../src/testpool/cache.ts";
 import { createSuiteLedger, traceStore } from "../src/testpool/ledger.ts";
 import { runLocalSuite } from "../src/testpool/local_suite.ts";
 import { pytestStaticFiles, tracerNodeOptions } from "../src/testpool/runners.ts";
+import { toolRun } from "./helpers/tool_call.ts";
 
-const CLI = fileURLToPath(new URL("../src/cli/suite.ts", import.meta.url));
 const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "testpool-cache-tools-")));
 const ENV = {
 	...process.env,
@@ -54,11 +54,10 @@ function write(root: string, files: Record<string, string>): void {
 		utimesSync(join(root, name), past, past);
 	}
 }
-function suite(root: string, ...args: string[]) {
-	const p = spawnSync(process.execPath, [CLI, "--json", "--root", root, ...args], { encoding: "utf8", env: ENV });
-	const result = JSON.parse(p.stdout || "{}");
+function suite(root: string, args: Record<string, unknown> = {}) {
+	const p = toolRun("suite", { root, ...args }, { env: ENV });
 	assert.ok(p.stdout, p.stderr);
-	return { status: p.status, result, stderr: p.stderr };
+	return { status: p.status, result: p.result, stderr: p.stderr };
 }
 const ran = (r: { result: { steps: { label: string; verdict: string }[] } }) =>
 	r.result.steps
@@ -90,8 +89,8 @@ describe("go: go's own test cache decides", () => {
 		assert.deepEqual(ran(second), []);
 		assert.equal(second.result.skipped, 2);
 		assert.match(JSON.stringify(second.result.steps), /its tool reused an earlier green/);
-		assert.deepEqual(ran(suite(root, "--full")), ["./a", "./b"]);
-		assert.deepEqual(ran(suite(root, "--no-cache")), ["./a", "./b"]);
+		assert.deepEqual(ran(suite(root, { full: true })), ["./a", "./b"]);
+		assert.deepEqual(ran(suite(root, { cache: false })), ["./a", "./b"]);
 		write(root, { "a/a.go": "package a\nfunc F() int { return 2 }\n" });
 		const edited = suite(root);
 		assert.equal(edited.status, 1, "go reran ./a and saw it fail");
@@ -130,7 +129,7 @@ describe("cargo: the files of the local packages a member depends on", () => {
 			write(root, { "shared/data.txt": "outside every crate\n" });
 			assert.deepEqual(ran(suite(root)), ["app", "core", "other"]);
 			assert.deepEqual(ran(suite(root)), []);
-			assert.deepEqual(ran(suite(root, "--full")), ["app", "core", "other"]);
+			assert.deepEqual(ran(suite(root, { full: true })), ["app", "core", "other"]);
 		},
 	);
 });
@@ -234,14 +233,14 @@ describe("pytest: what the last run read", () => {
 			write(root, { [file]: "# edited\n" });
 			assert.deepEqual(ran(suite(root)), ["tests/test_a.py"], `after editing ${file}`);
 		}
-		assert.deepEqual(ran(suite(root, "--full")), ["tests/test_a.py"]);
+		assert.deepEqual(ran(suite(root, { full: true })), ["tests/test_a.py"]);
 		assert.match(
 			readFileSync(join(root, "runs.log"), "utf8"),
 			/-p testpool_trace/,
 			"--full still traces, so later runs can skip",
 		);
 		assert.equal(suite(root).result.skipped, 1);
-		const off = suite(root, "--no-cache");
+		const off = suite(root, { cache: false });
 		assert.deepEqual(ran(off), ["tests/test_a.py"]);
 		assert.doesNotMatch(
 			readFileSync(join(root, "runs.log"), "utf8").trim().split("\n").at(-1) ?? "",
@@ -391,9 +390,9 @@ describe("keys that must see more than imports", () => {
 			"node_modules/.bin/vitest": fakeJsTool("vitest"),
 			"test/a.test.ts": "export const t = 1;\n",
 		});
-		assert.deepEqual(ran(suite(root, "--runner", "jest")), ["test/a.test.ts"]);
-		assert.deepEqual(ran(suite(root, "--runner", "vitest")), ["test/a.test.ts"]);
-		assert.deepEqual(ran(suite(root, "--runner", "jest")), []);
+		assert.deepEqual(ran(suite(root, { runners: ["jest"] })), ["test/a.test.ts"]);
+		assert.deepEqual(ran(suite(root, { runners: ["vitest"] })), ["test/a.test.ts"]);
+		assert.deepEqual(ran(suite(root, { runners: ["jest"] })), []);
 	});
 	it("a node:test file outside src/ and test/ gets a fresh closure too", () => {
 		const root = repo({
@@ -405,11 +404,11 @@ describe("keys that must see more than imports", () => {
 			"lib/n.ts": "export const n = 1;\n",
 		});
 		commit(root);
-		assert.deepEqual(ran(suite(root, "lib/a.test.ts")), ["lib/a.test.ts"]);
+		assert.deepEqual(ran(suite(root, { globs: ["lib/a.test.ts"] })), ["lib/a.test.ts"]);
 		write(root, { "lib/m.ts": 'import { n } from "./n.ts";\nexport const m = n;\n' });
-		assert.deepEqual(ran(suite(root, "lib/a.test.ts")), ["lib/a.test.ts"]);
+		assert.deepEqual(ran(suite(root, { globs: ["lib/a.test.ts"] })), ["lib/a.test.ts"]);
 		write(root, { "lib/n.ts": "export const n = 2;\n" });
-		assert.deepEqual(ran(suite(root, "lib/a.test.ts")), ["lib/a.test.ts"]);
+		assert.deepEqual(ran(suite(root, { globs: ["lib/a.test.ts"] })), ["lib/a.test.ts"]);
 	});
 	it(
 		"cargo gives no key when a path dependency or the workspace root is outside --root",
@@ -436,12 +435,9 @@ describe("keys that must see more than imports", () => {
 			}
 		},
 	);
-	it("--no-cache with --ledger is refused on the --remote path too", () => {
+	it("cache: false with a ledger is refused on the shared path too", () => {
 		const root = repo({ "test/a.test.ts": 'import { test } from "node:test";\ntest("a", () => {});\n' });
-		const p = spawnSync(process.execPath, [CLI, "--root", root, "--remote", "--no-cache", "--ledger", "l"], {
-			encoding: "utf8",
-			env: ENV,
-		});
+		const p = toolRun("shared", { root, cache: false, ledger: "l" }, { env: ENV });
 		assert.equal(p.status, 2, p.stderr);
 		assert.match(p.stderr, /contradict/);
 	});
@@ -641,7 +637,11 @@ describe("what a run reads without importing it", () => {
 		write(root, { "cmd/tool/main.go": 'package main\nimport "fmt"\nfunc main(){ fmt.Print("2") }\n' });
 		const after = suite(root);
 		assert.equal(after.status, 1);
-		assert.equal(suite(root, "--full").result.not_cacheable, undefined, "--full does not report go as unkeyable");
+		assert.equal(
+			suite(root, { full: true }).result.not_cacheable,
+			undefined,
+			"--full does not report go as unkeyable",
+		);
 	});
 	it(
 		"cargo: a build script, a path leaving the crate, or a submodule leaves no key; ignored fixtures count",
@@ -835,15 +835,15 @@ describe("what the third review found", () => {
 		write(root, { ".venv/bin/python": `#!/bin/sh\nexec '${realPython}' "$@"\n`, "tests/data.db": "" });
 		writeFileSync(join(root, "tests/data.db"), readFileSync(db));
 		utimesSync(join(root, "tests/data.db"), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
-		const first = suite(root, "--runner", "pytest");
+		const first = suite(root, { runners: ["pytest"] });
 		assert.equal(first.status, 0, first.stderr);
-		assert.equal(suite(root, "--runner", "pytest").result.skipped, 2);
+		assert.equal(suite(root, { runners: ["pytest"] }).result.skipped, 2);
 		write(root, { "backend/pytest.ini": "[pytest]\nfilterwarnings = error\n" });
 		const edited = Buffer.from(readFileSync(join(root, "tests/data.db")));
 		edited.writeUInt8(edited.readUInt8(edited.length - 1) ^ 1, edited.length - 1); // a changed page: the test may now read anything
 		writeFileSync(join(root, "tests/data.db"), edited);
 		utimesSync(join(root, "tests/data.db"), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
-		assert.deepEqual(ran(suite(root, "--runner", "pytest")), ["backend/tests/test_w.py", "tests/test_db.py"]);
+		assert.deepEqual(ran(suite(root, { runners: ["pytest"] })), ["backend/tests/test_w.py", "tests/test_db.py"]);
 	});
 	it(
 		"go: a test that starts a process through os.StartProcess is never left to go's cache",
@@ -940,10 +940,10 @@ describe("what the fourth review found", () => {
 					"import os\ndef test_a():\n    assert os.access in os.supports_effective_ids or os.access in os.supports_fd or os.access in os.supports_follow_symlinks\n    assert not os.access(os.path.join('tests', 'over' + 'ride.cfg'), os.F_OK)\n",
 			});
 			write(root, { ".venv/bin/python": `#!/bin/sh\nexec '${realPython}' "$@"\n` });
-			assert.equal(suite(root, "--runner", "pytest").status, 0);
-			assert.equal(suite(root, "--runner", "pytest").result.skipped, 1);
+			assert.equal(suite(root, { runners: ["pytest"] }).status, 0);
+			assert.equal(suite(root, { runners: ["pytest"] }).result.skipped, 1);
 			write(root, { "tests/override.cfg": "" });
-			assert.deepEqual(ran(suite(root, "--runner", "pytest")), ["tests/test_access.py"]);
+			assert.deepEqual(ran(suite(root, { runners: ["pytest"] })), ["tests/test_access.py"]);
 		},
 	);
 	it("cargo: an [env] table in the cargo configuration leaves no key", { skip: !has("cargo") }, () => {
@@ -956,15 +956,6 @@ describe("what the fourth review found", () => {
 		const first = suite(root);
 		assert.equal(first.status, 0, JSON.stringify(first.result.steps ?? first.result.error));
 		assert.deepEqual(first.result.not_cacheable_tests, ["a"]);
-	});
-	it("--cache with --no-cache is refused", () => {
-		const root = nodeRepo({ "test/a.test.ts": `${head}test("a", () => {});\n` });
-		const p = spawnSync(process.execPath, [CLI, "--root", root, "--cache", "--no-cache"], {
-			encoding: "utf8",
-			env: ENV,
-		});
-		assert.equal(p.status, 2);
-		assert.match(p.stderr, /--cache and --no-cache contradict/);
 	});
 });
 
@@ -1063,12 +1054,12 @@ describe("what the fifth review found", () => {
 		const outer = repo({ "conftest.py": "", "proj/tests/test_a.py": "def test_a():\n    pass\n" });
 		const root = join(outer, "proj");
 		write(root, { ".venv/bin/python": `#!/bin/sh\nexec '${realPython}' "$@"\n`, "requirements.txt": "pytest\n" });
-		const first = suite(root, "--runner", "pytest");
+		const first = suite(root, { runners: ["pytest"] });
 		assert.equal(first.status, 0, first.stderr);
 		assert.deepEqual(first.result.not_cacheable_tests, ["tests/test_a.py"]);
 		write(root, { "pytest.ini": "" });
 		assert.equal(
-			suite(root, "--runner", "pytest").result.not_cacheable,
+			suite(root, { runners: ["pytest"] }).result.not_cacheable,
 			undefined,
 			"its own pytest.ini ends the search",
 		);
@@ -1214,11 +1205,11 @@ describe("what the seventh review found", () => {
 		make("ok");
 		const past = new Date(Date.now() - 60_000);
 		utimesSync(join(root, "fx/db.sqlite"), past, past);
-		assert.equal(suite(root, "--runner", "pytest").status, 0);
-		assert.equal(suite(root, "--runner", "pytest").result.skipped, 1);
+		assert.equal(suite(root, { runners: ["pytest"] }).status, 0);
+		assert.equal(suite(root, { runners: ["pytest"] }).result.skipped, 1);
 		make("bad");
 		utimesSync(join(root, "fx/db.sqlite"), past, past);
-		assert.equal(suite(root, "--runner", "pytest").status, 1);
+		assert.equal(suite(root, { runners: ["pytest"] }).status, 1);
 	});
 	it("an edit during the run that restores the old mtime is still seen", async () => {
 		const root = repo({ "source.ts": "broken" });
@@ -1861,13 +1852,20 @@ describe("an entry file whose extension node does not know", () => {
 
 	// The suite as testpool starts it, without the tracer of an outer run: to a child of these fixtures the outer
 	// --import would be an option of the program's own
-	const alone = (root: string, ...args: string[]) => {
-		const p = spawnSync(process.execPath, [CLI, "--json", "--root", root, ...args], {
-			encoding: "utf8",
-			env: { ...untraced, TESTPOOL_CACHE_DIR: ENV.TESTPOOL_CACHE_DIR, TESTPOOL_STATE_DIR: ENV.TESTPOOL_STATE_DIR },
-		});
+	const alone = (root: string, args: Record<string, unknown> = {}) => {
+		const p = toolRun(
+			"suite",
+			{ root, ...args },
+			{
+				env: {
+					...untraced,
+					TESTPOOL_CACHE_DIR: ENV.TESTPOOL_CACHE_DIR,
+					TESTPOOL_STATE_DIR: ENV.TESTPOOL_STATE_DIR,
+				},
+			},
+		);
 		assert.ok(p.stdout, p.stderr);
-		return { status: p.status, result: JSON.parse(p.stdout), stderr: p.stderr };
+		return { status: p.status, result: p.result, stderr: p.stderr };
 	};
 	const head =
 		'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { execFileSync, fork, spawn } from "node:child_process";\n';
@@ -1890,7 +1888,7 @@ describe("an entry file whose extension node does not know", () => {
 			// fork hands the child this process's own command line, on which node's test runner wrote the tracer's --import
 			"test/forked.test.ts": `${head}const script = ["tools", "read"].join("/") + ".said";\ntest("f", (t, done) => { fork(script, { stdio: "ignore" }).on("exit", (code) => done(code === 0 ? undefined : new Error("exit " + code))); });\n`,
 		});
-		assert.equal(alone(root, "--no-cache").status, 0, "the fixture is green with no tracer loaded");
+		assert.equal(alone(root, { cache: false }).status, 0, "the fixture is green with no tracer loaded");
 		const first = alone(root);
 		if (!handsBack) {
 			assert.deepEqual([...first.result.failed].sort(), all);
@@ -1919,7 +1917,7 @@ describe("an entry file whose extension node does not know", () => {
 			"tools/data.txt": "1\n",
 			"test/tolerant.test.ts": `${head}const script = ["tools", "tool"].join("/") + ".said";\ntest("t", () => { let said = "1\\n"; try { said = execFileSync(process.execPath, ["--no-warnings", script], { encoding: "utf8", stdio: "pipe" }); } catch {} assert.equal(said, "1\\n"); });\n`,
 		});
-		assert.equal(alone(root, "--no-cache").status, 0, "the fixture is green with no tracer loaded");
+		assert.equal(alone(root, { cache: false }).status, 0, "the fixture is green with no tracer loaded");
 		const first = alone(root);
 		assert.equal(first.status, 0, first.stderr);
 		assert.deepEqual(first.result.not_cacheable_tests, ["test/tolerant.test.ts"]);
@@ -1983,7 +1981,7 @@ describe("an entry file whose extension node does not know", () => {
 	for (const c of unheard)
 		it(unheardTitle(c.name), () => {
 			const root = repo({ ...project, ...c.files });
-			assert.equal(alone(root, "--no-cache").status, 0, "the fixture is green with no tracer loaded");
+			assert.equal(alone(root, { cache: false }).status, 0, "the fixture is green with no tracer loaded");
 			const first = alone(root);
 			if (!handsBack) {
 				assert.deepEqual(first.result.failed, [c.test]);
@@ -2011,7 +2009,7 @@ describe("an entry file whose extension node does not know", () => {
 				'const { TESTPOOL_TRACE_FILE, ...env } = process.env;\nprocess.stdout.write(require("node:child_process").execFileSync(process.execPath, [__dirname + "/tool" + ".said"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }));\n',
 			"test/mid.test.ts": `${head}const mid = ["tools", "mid"].join("/") + ".cjs";\ntest("t", () => {\n\tconst { TESTPOOL_TRACE_ROOT, ...env } = process.env;\n\tassert.equal(execFileSync(process.execPath, [mid], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }), "a\\n");\n});\n`,
 		});
-		assert.equal(alone(root, "--no-cache").status, 0, "the fixture is green with no tracer loaded");
+		assert.equal(alone(root, { cache: false }).status, 0, "the fixture is green with no tracer loaded");
 		assert.deepEqual(alone(root).result.failed, ["test/mid.test.ts"]);
 	});
 	it("a trace store written under version 1, as 0.6.1 wrote it, is not trusted: a child that ended at the refusal then may run now", async () => {

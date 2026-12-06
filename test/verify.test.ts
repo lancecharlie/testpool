@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { exitCodeOf, judge, type VerifyRow } from "../src/remote/verify.ts";
+import { toolCall } from "./helpers/tool_call.ts";
 
-const CLI = fileURLToPath(new URL("../src/cli/remote_suite.ts", import.meta.url));
-const sandbox = mkdtempSync(join(tmpdir(), "verify-test-"));
+const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "verify-test-")));
 after(() => rmSync(sandbox, { recursive: true, force: true }));
 const ENV = {
 	...process.env,
@@ -42,13 +41,10 @@ function repo(files: Record<string, string>, commit = true): string {
 	}
 	return root;
 }
-function run(root: string, env: NodeJS.ProcessEnv = ENV, ...extra: string[]) {
+function run(root: string, env: NodeJS.ProcessEnv = ENV) {
 	const shim = join(sandbox, `shim-${serial++}`);
-	const p = spawnSync(process.execPath, [CLI, "verify", "--json", "--tree", root, "--local-shim", shim, ...extra], {
-		encoding: "utf8",
-		env,
-	});
-	return { status: p.status, stderr: p.stderr, body: p.stdout.trim() ? JSON.parse(p.stdout) : null };
+	const p = toolCall("testpool_remote_verify", { root, local_shim: shim }, { env });
+	return { status: p.status, stderr: p.stderr, body: p.body?.result ?? null };
 }
 
 describe("what counts as verified", () => {
@@ -105,9 +101,9 @@ describe("remote verify, with a local directory for the machine", () => {
 		assert.equal(run(untracked).status, 2);
 	});
 
-	it("needs --yes without a shim, before touching anything", () => {
+	it("needs confirm_cost without a shim, before touching anything", () => {
 		const root = repo({ "test/a.test.ts": GREEN });
-		const p = spawnSync(process.execPath, [CLI, "verify", "--tree", root], { encoding: "utf8", env: ENV });
+		const p = toolCall("testpool_remote_verify", { root }, { env: ENV });
 		assert.equal(p.status, 2);
 		assert.match(p.stderr, /costs money/);
 	});

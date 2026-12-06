@@ -119,7 +119,7 @@ function pythonCommand(root: string): string[] {
 	return ["python3"];
 }
 
-const notThisTool = (tool: string) => `If this repository does not use ${tool}, choose its tools with --runner.`;
+const notThisTool = (tool: string) => `If this repository does not use ${tool}, choose its tools with runner.`;
 
 async function listing(root: string, tool: string, argv: readonly string[], okCodes = [0]): Promise<string> {
 	let result: Awaited<ReturnType<typeof runProcess>>;
@@ -909,7 +909,7 @@ export async function discoverSteps(
 			const silent = runners.filter((_, index) => !lists[index]?.length);
 			if (silent.length)
 				throw new RunnerError(
-					`suite: ${silent.join(", ")} listed no tests, so part of this repository would not run; choose its tools with --runner`,
+					`suite: ${silent.join(", ")} listed no tests, so part of this repository would not run; choose its tools with runner`,
 				);
 		}
 		for (const pattern of patterns) {

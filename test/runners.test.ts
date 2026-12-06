@@ -18,8 +18,10 @@ import {
 	pytestFiles,
 	tracerNodeOptions,
 } from "../src/testpool/runners.ts";
+import { toolCall, toolRun } from "./helpers/tool_call.ts";
 
-const CLI = fileURLToPath(new URL("../src/cli/suite.ts", import.meta.url));
+const RUN_TOOL = fileURLToPath(new URL("./fixtures/run_tool.ts", import.meta.url));
+
 const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "testpool-runners-")));
 const ENV = {
 	...process.env,
@@ -38,9 +40,13 @@ function repo(files: Record<string, string>): string {
 	mkdirSync(root, { recursive: true });
 	return root;
 }
-function suite(root: string, ...args: string[]) {
-	const p = spawnSync(process.execPath, [CLI, "--json", "--root", root, ...args], { encoding: "utf8", env: ENV });
-	return { status: p.status, result: JSON.parse(p.stdout || "{}"), stderr: p.stderr };
+function suite(root: string, args: Record<string, unknown> = {}) {
+	const p = toolRun("suite", { root, ...args }, { env: ENV });
+	return { status: p.status, result: p.result, stderr: p.stderr };
+}
+function list(root: string, args: Record<string, unknown> = {}) {
+	const p = toolRun("list", { root, ...args }, { env: ENV });
+	return { status: p.status, result: p.result, stderr: p.stderr };
 }
 
 const NODE_GREEN = 'import { test } from "node:test";\ntest("g", () => {});\n';
@@ -253,9 +259,9 @@ describe("running through a fake tool", () => {
 			"tests/test_b.py": "",
 			"test/n.test.ts": 'import { test } from "node:test";\ntest("n", () => {});\n',
 		});
-		assert.deepEqual(suite(root, "--list").result.tests, ["test/n.test.ts", "tests/test_a.py", "tests/test_b.py"]);
-		assert.deepEqual(suite(root, "--list", "tests/test_b.py").result.tests, ["tests/test_b.py"]);
-		assert.deepEqual(suite(root, "--list", "--runner", "node").result.tests, ["test/n.test.ts"]);
+		assert.deepEqual(list(root).result.tests, ["test/n.test.ts", "tests/test_a.py", "tests/test_b.py"]);
+		assert.deepEqual(list(root, { globs: ["tests/test_b.py"] }).result.tests, ["tests/test_b.py"]);
+		assert.deepEqual(list(root, { runners: ["node"] }).result.tests, ["test/n.test.ts"]);
 	});
 
 	it("skipping is refused plainly, not silently: not_cacheable counts them", () => {
@@ -309,12 +315,15 @@ describe("running through a fake tool", () => {
 			"test/n.test.ts": NODE_GREEN,
 			"test/v.test.ts": 'import { test } from "mocha";\n',
 		});
-		assert.deepEqual(suite(root, "--list").result.tests, ["test/n.test.ts", "tests/test_a.py"]);
+		assert.deepEqual(list(root).result.tests, ["test/n.test.ts", "tests/test_a.py"]);
 	});
 
 	it("exits 130 when interrupted while a tool lists its tests", async () => {
 		const root = repo({ "pytest.ini": "", ".venv/bin/python": "#!/bin/sh\nexec sleep 30\n" });
-		const child = spawn(process.execPath, [CLI, "--json", "--root", root], { env: ENV, stdio: "ignore" });
+		const child = spawn(process.execPath, [RUN_TOOL, "suite", JSON.stringify({ root })], {
+			env: ENV,
+			stdio: "ignore",
+		});
 		await new Promise((done) => setTimeout(done, 1500));
 		child.kill("SIGTERM");
 		const code = await new Promise((done) => child.on("exit", done));
@@ -326,7 +335,7 @@ describe("running through a fake tool", () => {
 		const { status, result } = suite(root);
 		assert.equal(status, 1);
 		assert.match(result.error, /pytest listed no tests/);
-		assert.equal(suite(root, "--runner", "node").status, 0);
+		assert.equal(suite(root, { runners: ["node"] }).status, 0);
 	});
 
 	it("runs node:test files beside another tool, and neither hides the other", () => {
@@ -338,10 +347,7 @@ describe("running through a fake tool", () => {
 		assert.equal(status, 1);
 		assert.deepEqual(result.failed, ["test/n.test.ts"]);
 		assert.deepEqual(result.runners, ["node", "pytest"]);
-		assert.deepEqual(suite(root, "--list", "--runner", "pytest", "--runner", "node").result.runners, [
-			"node",
-			"pytest",
-		]);
+		assert.deepEqual(list(root, { runners: ["pytest", "node"] }).result.runners, ["node", "pytest"]);
 	});
 
 	it("runs node tests beside another tool however they reach node:test", () => {
@@ -353,14 +359,14 @@ describe("running through a fake tool", () => {
 			"test/b.test.ts": 'import { test } from "./helper.ts";\ntest("r", () => { throw new Error("RED"); });\n',
 		});
 		assert.deepEqual(suite(root).result.failed, ["test/b.test.ts"]);
-		assert.equal(suite(root, "test/b.test.ts").status, 1);
+		assert.equal(suite(root, { globs: ["test/b.test.ts"] }).status, 1);
 		const onlyHelper = repo({
 			...venv(fakePytest(COLLECT, "1 passed in 0.01s")),
 			"test/helper.ts": helper,
 			"test/b.test.ts": 'import { test } from "./helper.ts";\ntest("g", () => {});\n',
 		});
-		assert.deepEqual(suite(onlyHelper, "--list").result.runners, ["node", "pytest"]);
-		assert.deepEqual(suite(onlyHelper, "--list", "--runner", "pytest").result.tests, ["tests/test_a.py"]);
+		assert.deepEqual(list(onlyHelper).result.runners, ["node", "pytest"]);
+		assert.deepEqual(list(onlyHelper, { runners: ["pytest"] }).result.tests, ["tests/test_a.py"]);
 	});
 
 	it("leaves a file Jest's configuration excluded to Jest", () => {
@@ -370,8 +376,8 @@ describe("running through a fake tool", () => {
 			"test/a.test.js": "",
 			"test/legacy.test.ts": 'test("uses globals", () => {});\n',
 		});
-		assert.deepEqual(suite(root, "--list").result.tests, ["test/a.test.js"]);
-		assert.deepEqual(suite(root, "--list", "--runner", "jest", "--runner", "node").result.tests, [
+		assert.deepEqual(list(root).result.tests, ["test/a.test.js"]);
+		assert.deepEqual(list(root, { runners: ["jest", "node"] }).result.tests, [
 			"test/legacy.test.ts",
 			"test/a.test.js",
 		]);
@@ -384,20 +390,20 @@ describe("running through a fake tool", () => {
 			"node_modules/.bin/jest": script,
 			"test/a.test.ts": NODE_GREEN,
 		});
-		const listed = suite(root, "--list").result;
+		const listed = list(root).result;
 		assert.deepEqual(listed.tests, ["test/a.test.ts"]);
 		assert.deepEqual(listed.runners, ["jest"]);
 	});
 
 	it("names nested projects whichever tools ran", () => {
 		const root = repo({ "test/n.test.ts": NODE_GREEN, "svc/go.mod": "module s\n", "crate/Cargo.toml": "" });
-		assert.deepEqual(suite(root, "--list").result.not_covered, ["crate", "svc"]);
+		assert.deepEqual(list(root).result.not_covered, ["crate", "svc"]);
 	});
 
 	it("a pattern that matches nothing fails, even when another pattern matched", () => {
 		const root = repo({ ...venv(fakePytest(COLLECT, "1 passed in 0.01s")), "test/n.test.ts": NODE_GREEN });
-		assert.equal(suite(root, "tests/test_a.py").status, 0);
-		const mistyped = suite(root, "tests/test_a.py", "tests/typo.py");
+		assert.equal(suite(root, { globs: ["tests/test_a.py"] }).status, 0);
+		const mistyped = suite(root, { globs: ["tests/test_a.py", "tests/typo.py"] });
 		assert.equal(mistyped.status, 1);
 		assert.match(mistyped.result.error, /tests\/typo.py matched no test/);
 	});
@@ -419,21 +425,28 @@ describe("running through a fake tool", () => {
 		const root = repo(nodeBin("jest", fakeJest("Test Suites: 1 passed, 1 total\\nTests:       1 passed, 1 total")));
 		const link = join(sandbox, `link${made}`);
 		symlinkSync(root, link);
-		assert.deepEqual(suite(link, "--list").result.tests, ["test/a.test.js"]);
-		assert.equal(suite(link, "test/a.test.js").status, 0);
+		assert.deepEqual(list(link).result.tests, ["test/a.test.js"]);
+		assert.equal(suite(link, { globs: ["test/a.test.js"] }).status, 0);
 	});
 
-	it("rejects an unknown --runner, and --remote on another tool", () => {
+	it("rejects an unknown runner, and a shared run on another tool", () => {
 		const root = repo(venv(fakePytest(COLLECT, "1 passed in 0.01s")));
-		const bad = suite(root, "--runner", "mocha");
+		const bad = toolCall("testpool_suite", { root, runner: ["mocha"] }, { env: ENV });
 		assert.equal(bad.status, 2);
-		assert.match(bad.result.error, /--runner must be one of/);
-		const remote = spawnSync(process.execPath, [CLI, "--json", "--root", root, "--remote", "--yes"], {
-			encoding: "utf8",
-			env: { ...ENV, REMOTE_SUITE_SHIM: join(sandbox, "shim"), REMOTE_SUITE_CFG: '{"enabled":true,"host":"shim"}' },
-		});
+		assert.match(bad.stderr, /runner/);
+		const remote = toolRun(
+			"shared",
+			{ root },
+			{
+				env: {
+					...ENV,
+					REMOTE_SUITE_SHIM: join(sandbox, "shim"),
+					REMOTE_SUITE_CFG: '{"enabled":true,"host":"shim"}',
+				},
+			},
+		);
 		assert.equal(remote.status, 2);
-		assert.match(JSON.parse(remote.stdout).error, /--remote runs node:test only/);
+		assert.match(remote.result.error, /remote runs node:test only/);
 	});
 
 	it("does not rent when the only step is a lint", () => {
@@ -446,14 +459,13 @@ describe("running through a fake tool", () => {
 			SUITE_SLOTS_DIR: join(sandbox, "slots"),
 			REMOTE_SUITE_CFG: '{"enabled":true,"host":"auto"}',
 		};
-		const remote = fileURLToPath(new URL("../src/cli/remote_suite.ts", import.meta.url));
-		for (const argv of [
-			[CLI, "--json", "--root", root, "--remote", "--yes"],
-			[remote, "suite", "--tree", root, "--yes", "--task", "t"],
-		]) {
-			const p = spawnSync(process.execPath, argv, { encoding: "utf8", env });
+		for (const [name, args] of [
+			["shared", { root }],
+			["remote_suite", { root, task: "t" }],
+		] as const) {
+			const p = toolRun(name, args, { env });
 			assert.equal(p.status, 1, p.stderr);
-			assert.equal(existsSync(join(sandbox, "aws-lint")), false, argv.join(" "));
+			assert.equal(existsSync(join(sandbox, "aws-lint")), false, name);
 		}
 		const both = repo({
 			"package.json": '{"scripts":{"check":"true"}}',
@@ -461,10 +473,10 @@ describe("running through a fake tool", () => {
 			"pytest.ini": "",
 			"test/n.test.ts": NODE_GREEN,
 		});
-		const listed = spawnSync(
-			process.execPath,
-			[remote, "suite", "--tree", both, "--yes", "--task", "t", "--only", "biome check (npm run -s check)"],
-			{ encoding: "utf8", env },
+		const listed = toolRun(
+			"remote_suite",
+			{ root: both, task: "t", only: ["biome check (npm run -s check)"] },
+			{ env },
 		);
 		assert.equal(listed.status, 2, listed.stderr);
 		assert.equal(existsSync(join(sandbox, "aws-lint")), false);
@@ -472,39 +484,34 @@ describe("running through a fake tool", () => {
 
 	it("remote suite refuses a repository with other tools before reaching a machine", () => {
 		const root = repo({ ...venv(fakePytest(COLLECT, "1 passed in 0.01s")), "test/n.test.ts": NODE_GREEN });
-		const remote = fileURLToPath(new URL("../src/cli/remote_suite.ts", import.meta.url));
-		const refused = spawnSync(process.execPath, [remote, "suite", "--tree", root, "--local-shim"], {
-			encoding: "utf8",
-			env: ENV,
-		});
+		const refused = toolRun("remote_suite", { root, shim: "" }, { env: ENV });
 		assert.equal(refused.status, 2, refused.stderr);
 		spawnSync("git", ["init", "-q"], { cwd: root });
 		spawnSync("git", ["add", "-A"], { cwd: root });
 		assert.match(refused.stderr, /also uses pytest/);
-		const named = spawnSync(
-			process.execPath,
-			[remote, "suite", "--tree", root, "--local-shim", "--only", "test/n.test.ts"],
-			{ encoding: "utf8", env: ENV },
-		);
+		const named = toolRun("remote_suite", { root, shim: "", only: ["test/n.test.ts"] }, { env: ENV });
 		assert.equal(named.status, 0, named.stderr);
 	});
 
-	it("suite --remote with nothing to run does not rent", () => {
+	it("a shared run with nothing to run does not rent", () => {
 		const root = repo({ "package.json": "{}" });
 		const aws = repo({ aws: `#!/bin/sh\ntouch "${sandbox}/aws-called"\nexit 1\n` });
-		const p = spawnSync(process.execPath, [CLI, "--json", "--root", root, "--remote", "--yes"], {
-			encoding: "utf8",
-			env: {
-				...ENV,
-				PATH: `${aws}:${process.env.PATH}`,
-				REMOTE_SUITE_STATE_DIR: join(sandbox, "remote"),
-				SUITE_SLOTS_DIR: join(sandbox, "slots"),
-				REMOTE_SUITE_CFG: '{"enabled":true,"host":"auto"}',
+		const p = toolRun(
+			"shared",
+			{ root },
+			{
+				env: {
+					...ENV,
+					PATH: `${aws}:${process.env.PATH}`,
+					REMOTE_SUITE_STATE_DIR: join(sandbox, "remote"),
+					SUITE_SLOTS_DIR: join(sandbox, "slots"),
+					REMOTE_SUITE_CFG: '{"enabled":true,"host":"auto"}',
+				},
 			},
-		});
+		);
 		assert.notEqual(p.status, 0);
 		assert.equal(existsSync(join(sandbox, "aws-called")), false);
-		assert.equal(JSON.parse(p.stdout).steps, undefined, "stopped before the routed suite started");
+		assert.equal(p.result.steps, undefined, "stopped before the routed suite started");
 	});
 });
 
@@ -530,9 +537,9 @@ describe("real tools", () => {
 		assert.equal(result.total, 5);
 		assert.deepEqual(result.not_covered, ["nested"]);
 		assert.match(JSON.stringify(result.steps), /REDFILE/);
-		assert.equal(suite(root, "./ok").status, 0);
+		assert.equal(suite(root, { globs: ["./ok"] }).status, 0);
 		// with --no-cache, go's own cache must not answer the second run either
-		const again = suite(root, "./ok", "--no-cache");
+		const again = suite(root, { globs: ["./ok"], cache: false });
 		assert.equal(again.status, 0);
 		assert.equal(again.result.skipped, 0);
 		assert.doesNotMatch(JSON.stringify(again.result.steps), /\(cached\)|reused/);
@@ -554,10 +561,10 @@ describe("real tools", () => {
 		assert.equal(status, 1);
 		assert.deepEqual(result.failed, ["red"], "a crate with no tests has nothing to run, as in go");
 		assert.equal(result.total, 3);
-		assert.deepEqual(suite(join(root, "green"), "--list").result.tests, ["green"]);
+		assert.deepEqual(list(join(root, "green")).result.tests, ["green"]);
 		assert.match(JSON.stringify(result.steps), /REDFILE/);
-		assert.equal(suite(root, "green").status, 0);
-		assert.deepEqual(suite(root, "--list").result.not_covered, ["out"]);
+		assert.equal(suite(root, { globs: ["green"] }).status, 0);
+		assert.deepEqual(list(root).result.not_covered, ["out"]);
 		const none = repo({
 			"Cargo.toml": '[package]\nname="x"\nversion="0.1.0"\nedition="2021"\n',
 			"src/lib.rs": "pub fn f(){}\n",

@@ -386,7 +386,7 @@ export interface RemoteBackend {
 }
 
 // The remote runner sits above this module (src/remote/suite.ts imports it), so whoever starts a suite hands it in:
-// landing/merge.ts, cli/remote_suite.ts and cron/nightly_suite_run.ts do, at load. Unset, a suite runs here and says so.
+// src/tools/remote.ts does at load, and testpool_remote_shared before its run. Unset, a suite runs here and says so.
 let remote: RemoteBackend | null = null;
 const backend = (): RemoteBackend => {
 	if (!remote) throw new Stop(1, "suite: a remote step was reached with no remote backend set (setRemote)");

@@ -83,7 +83,7 @@ test("a runner that writes no report is a problem, not green", () => {
 });
 
 test("settings come from tests.json and reject a non-percentage", () => {
-	assert.deepEqual(coverageSettings(), { min: 80, exclude: ["src/cli/**"] });
+	assert.deepEqual(coverageSettings(), { min: 80, exclude: [] });
 	assert.throws(() => coverageSettings((r) => (r.endsWith("min") ? 120 : [])), /not a percentage/);
 });
 

@@ -25,7 +25,7 @@ import { openLocked } from "../testpool/slot.ts";
 
 // tools/remote_instance.py: rent the test machine for the remote suite and destroy it again (ruling
 // an internal ruling). One instance per task (0292), tagged purpose=suite,task=T, state in
-// <state>/T/instance.json (the landing machine directly in <state>). AWS is the `aws` INSTANCE_CLI as a process, as in Python;
+// <state>/T/instance.json (the landing machine directly in <state>). AWS is the `aws` command as a process, as in Python;
 // the per-task `up` lock is flock(2), taken here by openLocked (O_EXLOCK on macOS; flock(1) on the fd elsewhere).
 
 export const AMI_PARAM = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
@@ -84,7 +84,7 @@ export const DEFAULT_KEEP_MINUTES = 90;
 export const IN_USE_CEILING_MINUTES = 240;
 export const SETUP_LOG = "/var/log/cloud-init-output.log";
 const SETUP_SH = join(RULE_SOURCE, "adhoc_jobs/remote_suite/setup.sh");
-const INSTANCE_CLI = fileURLToPath(new URL("../cli/remote_instance.ts", import.meta.url));
+const EXPIRE_WATCHER = fileURLToPath(new URL("./expire_watcher.ts", import.meta.url));
 
 export class AwsError extends Error {
 	override name = "AwsError";
@@ -619,7 +619,7 @@ export function checkQuota(aws: Aws): void {
 	const fresh = vcpusOf(aws.a.instance_type);
 	if (used + fresh > quota)
 		throw new AwsError(
-			`vCPU quota ${QUOTA_CODE}: ${used} running + ${fresh} new = ${used + fresh} > ${quota}; \`down --task\` one first`,
+			`vCPU quota ${QUOTA_CODE}: ${used} running + ${fresh} new = ${used + fresh} > ${quota}; destroy one first (testpool_remote_down with its task)`,
 		);
 }
 
@@ -1370,7 +1370,7 @@ export function scheduleExpiry(iid: string, minutes: number, clock = instanceHoo
 	}
 	instanceHooks.spawnWatcher([
 		process.execPath,
-		INSTANCE_CLI,
+		EXPIRE_WATCHER,
 		"_expire",
 		"--id",
 		iid,

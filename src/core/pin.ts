@@ -1,10 +1,13 @@
-// `testpool --use VERSION ...`: run a released version, whatever this checkout has become. A release is the git tag
+// A tool call's `version`: run a released version, whatever this checkout has become. A release is the git tag
 // vVERSION, unpacked once into its own directory, so what a caller pinned cannot move under it.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 export class PinError extends Error {}
 
@@ -22,7 +25,7 @@ function releases(repo: string): string[] {
 // The directory of a release, unpacking it the first time. Install output goes to stderr: stdout may be a protocol.
 export function installedVersion(version: string, env: NodeJS.ProcessEnv = process.env): string {
 	if (!/^\d+\.\d+\.\d+$/.test(version))
-		throw new PinError(`--use takes an exact version such as 1.2.3, not ${version}`);
+		throw new PinError(`version takes an exact version such as 1.2.3, not ${version}`);
 	const target = join(versionsDir(env), version);
 	if (existsSync(target)) return target;
 	const repo = env.TESTPOOL_SOURCE_REPO || SELF_REPO;
@@ -49,12 +52,36 @@ export function installedVersion(version: string, env: NodeJS.ProcessEnv = proce
 	}
 }
 
-// Run the release with this process's stdio, and resolve to its exit code.
-export function runVersion(directory: string, args: readonly string[]): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, [join(directory, "src/cli/testpool.ts"), ...args], { stdio: "inherit" });
-		for (const name of ["SIGINT", "SIGTERM"] as const) process.on(name, () => child.kill(name));
-		child.on("error", reject);
-		child.on("close", (code, signal) => resolve(code ?? (signal === "SIGINT" ? 130 : 143)));
-	});
+/**
+ * Call one tool of a released version: start that release's own MCP server (every release since 0.1.0 has one), call
+ * the tool there, and return its reply as it is. Progress is passed on line by line; cancelling stops the release.
+ */
+export async function callPinned(
+	directory: string,
+	name: string,
+	args: Record<string, unknown>,
+	options: { signal?: AbortSignal; onProgress?: (message: string) => void } = {},
+): Promise<CallToolResult> {
+	const client = new Client({ name: "testpool-pinned", version: "0" });
+	await client.connect(
+		new StdioClientTransport({
+			command: process.execPath,
+			args: [join(directory, "src/mcp/server.ts")],
+			env: process.env as Record<string, string>,
+			stderr: "ignore",
+		}),
+	);
+	try {
+		return (await client.callTool({ name, arguments: args }, undefined, {
+			...(options.signal ? { signal: options.signal } : {}),
+			// a run can last hours; the release itself enforces its limits
+			timeout: 2_147_483_647,
+			resetTimeoutOnProgress: true,
+			onprogress: (progress) => {
+				if (progress.message) options.onProgress?.(progress.message);
+			},
+		})) as CallToolResult;
+	} finally {
+		await client.close();
+	}
 }

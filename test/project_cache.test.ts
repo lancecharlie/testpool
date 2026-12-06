@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -13,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
 	type CachePolicy,
 	cacheRoot,
@@ -26,9 +24,9 @@ import {
 } from "../src/core/project_cache.ts";
 import { libraryOf } from "../src/remote/suite.ts";
 import { createSuiteLedger } from "../src/testpool/ledger.ts";
+import { toolCall } from "./helpers/tool_call.ts";
 import { sh } from "./support/git.ts";
 
-const CLI = fileURLToPath(new URL("../src/cli/suite.ts", import.meta.url));
 const DAY = 86_400_000;
 const POLICY: CachePolicy = { ttlDays: 30, greenTtlDays: 14, maxTotalMb: 1024, gcIntervalHours: 24 };
 
@@ -57,8 +55,11 @@ function repo(path: string): string {
 	return path;
 }
 
-const run = (root: string, env: NodeJS.ProcessEnv) =>
-	spawnSync(process.execPath, [CLI, "--root", root, "--jobs", "1", "--cache"], { env, encoding: "utf8" });
+// The reply's counts, as "ran N skipped M".
+const run = (root: string, env: NodeJS.ProcessEnv) => {
+	const p = toolCall("testpool_suite", { root, jobs: 1, cache: true }, { env });
+	return { ...p, summary: `ran ${p.body?.result?.ran} skipped ${p.body?.result?.skipped}` };
+};
 
 test("two repositories with the same name and the same tests never share a green result", () => {
 	const s = sandbox();
@@ -67,11 +68,11 @@ test("two repositories with the same name and the same tests never share a green
 		const b = repo(join(s.base, "two/api"));
 		const first = run(a, s.env);
 		assert.equal(first.status, 0, first.stderr);
-		assert.match(first.stdout, /ran 1 skipped 0/);
+		assert.match(first.summary, /ran 1 skipped 0/);
 		const other = run(b, s.env);
-		assert.match(other.stdout, /ran 1 skipped 0/, "b holds a's test and sources and still runs it");
-		assert.match(run(a, s.env).stdout, /ran 0 skipped 1/, "a's own green still skips");
-		assert.match(run(b, s.env).stdout, /ran 0 skipped 1/);
+		assert.match(other.summary, /ran 1 skipped 0/, "b holds a's test and sources and still runs it");
+		assert.match(run(a, s.env).summary, /ran 0 skipped 1/, "a's own green still skips");
+		assert.match(run(b, s.env).summary, /ran 0 skipped 1/);
 		assert.notEqual(projectId(a), projectId(b));
 		assert.notEqual(libraryOf(a), libraryOf(b), "and they get separate directories on a rented machine");
 		assert.ok(!existsSync(join(a, ".claude")), "nothing is written into the project under test");
@@ -131,8 +132,8 @@ test("an expired green reruns its test through the real suite", () => {
 		const file = join(s.env.TESTPOOL_CACHE_DIR, "projects", projectId(a), "ledger/checks.jsonl");
 		const old = new Date(Date.now() - 20 * DAY).toISOString().replace(/\.\d{3}Z$/, "Z");
 		writeFileSync(file, readFileSync(file, "utf8").replace(/"ts": "[^"]+"/g, `"ts": "${old}"`));
-		assert.match(run(a, s.env).stdout, /ran 1 skipped 0/);
-		assert.match(run(a, s.env).stdout, /ran 0 skipped 1/, "the rerun's green counts again");
+		assert.match(run(a, s.env).summary, /ran 1 skipped 0/);
+		assert.match(run(a, s.env).summary, /ran 0 skipped 1/, "the rerun's green counts again");
 	} finally {
 		s.done();
 	}

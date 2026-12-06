@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -14,13 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { projectId } from "../src/core/project_cache.ts";
 import { gcLogs, logRoot, projectLogDir, redact } from "../src/core/run_log.ts";
+import { toolCall } from "./helpers/tool_call.ts";
 import { sh } from "./support/git.ts";
-
-const SUITE = fileURLToPath(new URL("../src/cli/suite.ts", import.meta.url));
-const LOGS = fileURLToPath(new URL("../src/cli/logs.ts", import.meta.url));
 
 type Row = Record<string, unknown> & { kind: string };
 
@@ -43,8 +39,8 @@ function repo(path: string, body = 'test("a", () => {});'): string {
 	return path;
 }
 
-const suite = (root: string, env: NodeJS.ProcessEnv, ...extra: string[]) =>
-	spawnSync(process.execPath, [SUITE, "--root", root, "--jobs", "1", ...extra], { env, encoding: "utf8" });
+const suite = (root: string, env: NodeJS.ProcessEnv, extra: Record<string, unknown> = {}) =>
+	toolCall("testpool_suite", { root, jobs: 1, ...extra }, { env });
 
 function runs(root: string, env: NodeJS.ProcessEnv): string[] {
 	const directory = projectLogDir(root, env);
@@ -125,7 +121,7 @@ test("clearing the cache leaves the logs", () => {
 	const s = sandbox();
 	try {
 		const root = repo(join(s.base, "a"));
-		suite(root, s.env, "--cache");
+		suite(root, s.env, { cache: true });
 		rmSync(s.env.TESTPOOL_CACHE_DIR, { recursive: true, force: true });
 		assert.equal(runs(root, s.env).length, 1);
 	} finally {
@@ -141,8 +137,8 @@ test("a log that cannot be written says so once and changes nothing about the ru
 		writeFileSync(blocker, "");
 		const ok = suite(root, { ...s.env, TESTPOOL_STATE_DIR: join(blocker, "state") });
 		assert.equal(ok.status, 0, ok.stderr);
-		assert.match(ok.stdout, /ran 1 skipped 0/);
-		assert.match(ok.stderr, /testpool log: cannot start/);
+		assert.deepEqual([ok.body?.result.ran, ok.body?.result.skipped], [1, 0]);
+		assert.match(ok.body?.warnings.join("\n"), /testpool log: cannot start/);
 		const red = repo(join(s.base, "b"), 'test("b", () => { throw new Error("x"); });');
 		assert.equal(suite(red, { ...s.env, TESTPOOL_STATE_DIR: join(blocker, "state") }).status, 1, "a red stays red");
 	} finally {
@@ -176,15 +172,15 @@ test("logs list and show read the project's runs", () => {
 	try {
 		const root = repo(join(s.base, "a"));
 		suite(root, s.env);
-		const logs = (...args: string[]) =>
-			spawnSync(process.execPath, [LOGS, ...args, "--root", root], { env: s.env, encoding: "utf8" });
-		const list = logs("list");
+		const list = toolCall("testpool_logs_list", { root }, { env: s.env });
 		assert.equal(list.status, 0, list.stderr);
-		assert.match(list.stdout, /rc 0 in .* s; 1 step\(s\), 0 red/);
-		const show = logs("show", "latest");
-		assert.match(show.stdout, /\[run_start\]/);
-		assert.match(show.stdout, /\[run_end\]/);
-		assert.equal(logs("show", "no-such-run").status, 1);
+		const [run] = list.body?.result.runs ?? [];
+		assert.deepEqual([run?.exit_code, run?.steps, run?.red], [0, 1, 0]);
+		const show = toolCall("testpool_logs_show", { root, run: "latest" }, { env: s.env });
+		const kinds = (show.body?.result.rows ?? []).map((r: Row) => r.kind);
+		assert.equal(kinds[0], "run_start");
+		assert.equal(kinds.at(-1), "run_end");
+		assert.equal(toolCall("testpool_logs_show", { root, run: "no-such-run" }, { env: s.env }).status, 1);
 	} finally {
 		s.done();
 	}
@@ -231,12 +227,8 @@ test("remote_suite logs each step it ran on the machine", () => {
 			join(root, "tsconfig.json"),
 			'{"compilerOptions":{"allowImportingTsExtensions":true,"noEmit":true,"module":"NodeNext"},"include":["test"]}\n',
 		);
-		const cli = fileURLToPath(new URL("../src/cli/remote_suite.ts", import.meta.url));
 		const env = { ...s.env, REMOTE_SUITE_STATE_DIR: join(s.base, "rstate") };
-		const done = spawnSync(process.execPath, [cli, "suite", "--tree", root, "--local-shim", join(s.base, "shim")], {
-			env,
-			encoding: "utf8",
-		});
+		const done = toolCall("testpool_remote_suite", { root, local_shim: join(s.base, "shim") }, { env });
 		assert.equal(done.status, 0, done.stderr);
 		const [file] = runs(root, s.env);
 		assert.ok(file);

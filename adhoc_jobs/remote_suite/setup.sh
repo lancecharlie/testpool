@@ -50,4 +50,4 @@ echo "python3: $(python3 --version)"
 echo "rsync:   $(rsync --version | head -1)"
 echo "git:     $(git --version)"
 touch /home/suite/.ready && chown suite:suite /home/suite/.ready          # remote_instance.py waits for this file: the key is in place before uv finishes
-echo "done. Next: append the Mac's ~/.ssh/id_ed25519.pub to /home/suite/.ssh/authorized_keys, then on the Mac fill landing.remote and run: testpool remote doctor"
+echo "done. Next: append the Mac's ~/.ssh/id_ed25519.pub to /home/suite/.ssh/authorized_keys, then on the Mac fill landing.remote and call the testpool_remote_doctor tool"

@@ -153,13 +153,21 @@ function tryTake(file: string): number | null {
 	return fd;
 }
 
-// _live_waiter_files(): waiter files named by a live pid; stale ones are removed.
+let waiting = 0;
+function waiterName(): string {
+	waiting += 1;
+	return waiting === 1 ? String(process.pid) : `${process.pid}.${waiting}`;
+}
+
+const pidOf = (name: string): number => Number(name.split(".")[0]);
+
+// _live_waiter_files(): waiter files named by a live pid (pid.N for a process's later waits); stale ones are removed.
 function liveWaiterFiles(directory: string): string[] {
 	const out: string[] = [];
 	for (const name of readdirSync(pathJoinLikePython(directory, "waiters"))) {
-		if (!/^\d+$/.test(name)) continue;
+		if (!/^\d+(?:\.\d+)?$/.test(name)) continue;
 		const file = pathJoinLikePython(directory, "waiters", name);
-		if (alive(Number(name))) out.push(file);
+		if (alive(pidOf(name))) out.push(file);
 		else rmSync(file, { force: true });
 	}
 	return out;
@@ -167,7 +175,7 @@ function liveWaiterFiles(directory: string): string[] {
 
 export const waiters = (directory: string): number[] =>
 	liveWaiterFiles(directory)
-		.map((file) => Number(file.slice(file.lastIndexOf("/") + 1)))
+		.map((file) => pidOf(file.slice(file.lastIndexOf("/") + 1)))
 		.sort((a, b) => a - b);
 
 // holders(): per slot, the holder's pid as written in its file, or null when free.
@@ -229,7 +237,8 @@ export async function withSlot<T>(options: SlotOptions, body: () => Promise<T>):
 	if (options.env[HELD_ENV]) return body();
 	const n = options.n ?? slotsConfig(options.repo);
 	const directory = slotsDir(options.env);
-	const me = pathJoinLikePython(directory, "waiters", String(process.pid));
+	// one process can wait for several slots at once (one per tool call): the first is named by its pid, later ones pid.N
+	const me = pathJoinLikePython(directory, "waiters", waiterName());
 	const say = options.say ?? ((line: string) => process.stdout.write(`${line}\n`));
 	const pollMs = (options.pollS ?? POLL_S) * 1000;
 	const sayEvery = (options.sayEveryS ?? WAIT_SAY_S) * 1000;
@@ -257,16 +266,4 @@ export async function withSlot<T>(options: SlotOptions, body: () => Promise<T>):
 		rmSync(me, { force: true });
 		if (fd !== null) closeSync(fd);
 	}
-}
-
-export function slotStatus(repo: string, env: NodeJS.ProcessEnv): string {
-	const n = slotsConfig(repo);
-	const directory = slotsDir(env);
-	const held = holders(directory, n);
-	const waiting = waiters(directory);
-	return [
-		`suite slots ${held.filter((holder) => holder !== null).length}/${n} in use, ${waiting.length} waiting`,
-		...held.map((holder, i) => `  slot${i}: ${holder === null ? "free" : `held by ${holder}`}`),
-		...waiting.map((pid) => `  waiting ${pid}`),
-	].join("\n");
 }

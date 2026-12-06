@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { currentCall } from "./call_context.ts";
 
 export interface ProcessOptions {
 	cwd?: string;
@@ -45,7 +46,8 @@ const running = new Set<() => void>();
 let stoppingAll = false;
 
 /**
- * Stop this process's running children and refuse new ones, for a signal handler. Callers then unwind normally, so a
+ * Stop every running child and refuse new ones, for the server's own shutdown; a single call is stopped by aborting its
+ * signal, which every process it starts listens to. Callers then unwind normally, so a
  * rented machine's teardown still runs: every remaining step comes back aborted at once.
  */
 export function stopAllProcesses(): void {
@@ -53,7 +55,12 @@ export function stopAllProcesses(): void {
 	for (const abort of running) abort();
 }
 
-export async function runProcess(argv: readonly string[], options: ProcessOptions = {}): Promise<ProcessResult> {
+export async function runProcess(argv: readonly string[], given: ProcessOptions = {}): Promise<ProcessResult> {
+	// A process started for a tool call stops when that call is cancelled.
+	const callSignal = currentCall()?.signal;
+	const signal =
+		given.signal && callSignal ? AbortSignal.any([given.signal, callSignal]) : (given.signal ?? callSignal);
+	const options: ProcessOptions = signal ? { ...given, signal } : given;
 	const executable = argv[0];
 	if (!executable) throw new TypeError("process argv must contain an executable");
 	const grace = options.killGraceMs ?? 250;

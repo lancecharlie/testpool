@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { toolCall } from "./helpers/tool_call.ts";
 
 // A fake aws, ssh and rsync: the whole rented path, with the machine a directory that cannot see the repository's path.
-const CLI = fileURLToPath(new URL("../src/cli/remote_suite.ts", import.meta.url));
+const RUN_TOOL = fileURLToPath(new URL("./fixtures/run_tool.ts", import.meta.url));
 const FAKES = fileURLToPath(new URL("fake_machine", import.meta.url));
 const sandbox = mkdtempSync(join(tmpdir(), "verify-machine-"));
 after(() => rmSync(sandbox, { recursive: true, force: true }));
@@ -82,13 +83,18 @@ function repo(fake: string, files: Record<string, string>): string {
 	git(root, "commit", "-qm", "x");
 	return root;
 }
-function verify(env: NodeJS.ProcessEnv, root: string, ...extra: string[]) {
-	const p = spawnSync(process.execPath, [CLI, "verify", "--json", "--tree", root, "--yes", ...extra], {
-		encoding: "utf8",
-		env,
-	});
-	return { status: p.status, stderr: p.stderr, body: p.stdout.trim() ? JSON.parse(p.stdout) : null };
+// Through the MCP server, as an agent calls it; `body` is the reply's result.
+function verify(env: NodeJS.ProcessEnv, root: string, extra: { keep_minutes?: number; globs?: string[] } = {}) {
+	const p = toolCall("testpool_remote_verify", { root, confirm_cost: true, ...extra }, { env });
+	return { status: p.status, stderr: p.stderr, body: p.body?.result ?? null };
 }
+// The tool function in a process of its own, for the tests that signal or kill it.
+const verifyProcess = (env: NodeJS.ProcessEnv, root: string, extra: { keepMinutes?: number } = {}) =>
+	spawn(process.execPath, [RUN_TOOL, "remote_verify", JSON.stringify({ root, ...extra })], {
+		env,
+		stdio: "ignore",
+		detached: true,
+	});
 const calls = (fake: string) =>
 	existsSync(join(fake, "calls.log")) ? readFileSync(join(fake, "calls.log"), "utf8") : "";
 const machines = (fake: string): { id: string; State: { Name: string } }[] =>
@@ -140,7 +146,7 @@ describe("remote verify on a rented machine", () => {
 
 	it("the machine terminates itself if this never gets to", () => {
 		const { fake, env } = world();
-		verify(env, repo(fake, { ...TS, "test/a.test.ts": GREEN }), "--keep-minutes", "30");
+		verify(env, repo(fake, { ...TS, "test/a.test.ts": GREEN }), { keep_minutes: 30 });
 		assert.match(calls(fake), /--instance-initiated-shutdown-behavior terminate/);
 		const script = readFileSync(join(fake, "userdata"), "utf8");
 		assert.match(script, /^shutdown -h \+30$/m);
@@ -175,7 +181,7 @@ describe("remote verify on a rented machine", () => {
 			"test/sub/b.test.ts",
 			"tests/test_x.py",
 		]);
-		const named = verify(env, root, "--", "test/**/*.test.ts");
+		const named = verify(env, root, { globs: ["test/**/*.test.ts"] });
 		assert.equal(named.status, 1, JSON.stringify(named.body));
 		assert.ok(named.body.failed.includes("test/sub/b.test.ts"));
 	});
@@ -327,7 +333,7 @@ describe("remote verify on a rented machine", () => {
 				"go.mod": "module m\n\ngo 1.22\n",
 				"x_test.go": 'package m\nimport "testing"\nfunc TestX(t *testing.T) { t.Fatal("x") }\n',
 			});
-			const { status, body } = verify(env, root, "--", "test/a.test.ts");
+			const { status, body } = verify(env, root, { globs: ["test/a.test.ts"] });
 			assert.equal(status, 1, JSON.stringify(body));
 		},
 	);
@@ -447,10 +453,12 @@ describe("remote verify on a rented machine", () => {
 		assert.equal(existsSync(join(task, "instance.json")), false, "its state was cleared");
 	});
 
-	it("a very short --keep-minutes is refused", () => {
+	it("a very short keep_minutes is refused", () => {
 		const { fake, env } = world();
 		const root = repo(fake, { ...TS, "test/a.test.ts": GREEN });
-		assert.equal(verify(env, root, "--keep-minutes", "5").status, 2);
+		const short = verify(env, root, { keep_minutes: 5 });
+		assert.equal(short.status, 2);
+		assert.match(short.stderr, /keep_minutes must be at least/);
 		assert.equal(calls(fake), "");
 	});
 
@@ -489,15 +497,7 @@ describe("remote verify on a rented machine", () => {
 		const mark = join(fake, "started");
 		const slow = `import test from "node:test";\nimport { writeFileSync } from "node:fs";\ntest("s", async () => { writeFileSync(${JSON.stringify(mark)}, ""); await new Promise((r) => setTimeout(r, 60000)); });\n`;
 		const root = repo(fake, { ...TS, "test/a.test.ts": slow });
-		const child = spawn(
-			process.execPath,
-			[CLI, "verify", "--json", "--tree", root, "--yes", "--keep-minutes", "600"],
-			{
-				env,
-				stdio: "ignore",
-				detached: true,
-			},
-		);
+		const child = verifyProcess(env, root, { keepMinutes: 600 });
 		const end = Date.now() + 30_000;
 		while (!existsSync(mark)) {
 			assert.ok(Date.now() < end, "the test did not start");
@@ -518,11 +518,7 @@ describe("remote verify on a rented machine", () => {
 			const mark = join(fake, "started");
 			const slow = `import test from "node:test";\nimport { writeFileSync } from "node:fs";\ntest("s", async () => { writeFileSync(${JSON.stringify(mark)}, ""); await new Promise((r) => setTimeout(r, 60000)); });\n`;
 			const root = repo(fake, { ...TS, "test/a.test.ts": slow });
-			const child = spawn(process.execPath, [CLI, "verify", "--json", "--tree", root, "--yes"], {
-				env,
-				stdio: "ignore",
-				detached: true,
-			});
+			const child = verifyProcess(env, root);
 			const end = Date.now() + 30_000;
 			while (!existsSync(mark)) {
 				assert.ok(Date.now() < end, "the test did not start");

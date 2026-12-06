@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { currentCall } from "../core/call_context.ts";
 import { logEvent } from "../core/run_log.ts";
 import { errorMessage } from "../core/sync.ts";
 import { pythonRound } from "../ledger/queries.ts";
@@ -256,14 +257,8 @@ export async function verify(
 			);
 		}
 	};
-	const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-	// Not once: a second signal must not kill this while it is still destroying the machine.
-	const onSignal = () => {
-		destroy();
-		rmSync(dirname(copy), { recursive: true, force: true });
-		process.exit(destroyed ? 130 : 3);
-	};
-	for (const name of signals) process.on(name, onSignal);
+	// Cancelling the call aborts every step it runs, so the run unwinds through `finally`, which destroys the machine.
+	const signal = currentCall()?.signal;
 	const started = performance.now();
 	try {
 		const { files, submodules } = trackedIn(copy);
@@ -321,7 +316,7 @@ export async function verify(
 			});
 			const hours = (performance.now() - started) / 3_600_000;
 			return {
-				code: exitCodeOf(verdict, destroyed),
+				code: signal?.aborted ? (destroyed ? 130 : 3) : exitCodeOf(verdict, destroyed),
 				...verdict,
 				...shared,
 				machine: {
@@ -421,6 +416,5 @@ export async function verify(
 	} finally {
 		destroy();
 		rmSync(dirname(copy), { recursive: true, force: true });
-		for (const name of signals) process.removeListener(name, onSignal);
 	}
 }

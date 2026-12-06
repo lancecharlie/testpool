@@ -14,8 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { remoteInstanceMain } from "../src/cli/remote_instance.ts";
 import { parseJsonText, pythonKeys } from "../src/core/python_text.ts";
+import { expireWatcherMain } from "../src/remote/expire_watcher.ts";
 import {
 	Aws,
 	AwsError,
@@ -835,13 +835,13 @@ test(
 );
 
 test(
-	"Tasks: the expire command line with a task downs that task",
+	"Tasks: the expiry watcher with a task downs that task",
 	riWithFake((f) => {
 		const a = f.up({ task: "alpha" }).id;
 		const b = f.up({ task: "beta" }).id;
 		writeInstanceState({ ...f.state("alpha"), deadline: 100.0 }, "alpha");
 		process.env.REMOTE_SUITE_CFG = JSON.stringify(f.cfg);
-		assert.equal(remoteInstanceMain(["_expire", "--id", a, "--deadline", "100.0", "--task", "alpha"]), 0);
+		assert.equal(expireWatcherMain(["_expire", "--id", a, "--deadline", "100.0", "--task", "alpha"]), 0);
 		assert.equal(readInstanceState("alpha"), null);
 		assert.equal(f.state("beta").id, b);
 	}),

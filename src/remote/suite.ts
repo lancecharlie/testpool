@@ -226,7 +226,7 @@ export function resolveHost(c: SuiteCfg): string {
 	const st = readInstanceState(c.task);
 	if (!st?.ip)
 		throw new RemoteUnreachable(
-			"landing.remote.host is auto and there is no instance (instance.json is empty: run `testpool remote up --yes`)",
+			"landing.remote.host is auto and there is no instance (instance.json is empty: call testpool_remote_up with confirm_cost)",
 		);
 	return st.ip;
 }
@@ -1056,7 +1056,7 @@ async function onFleet<T>(c: SuiteCfg, n: number, run: () => Promise<T>): Promis
 				// biome-ignore lint/correctness/noUnsafeFinally: as in the one-machine teardown, a non-AWS failure wins
 				if (!(error instanceof AwsError)) throw error;
 				landSay(
-					`!!! remote ${taskOf(m.task)} failed to terminate and may still be running; run \`testpool remote down --task ${taskOf(m.task)}\` (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
+					`!!! remote ${taskOf(m.task)} failed to terminate and may still be running; call testpool_remote_down with task ${taskOf(m.task)} (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
 				);
 			}
 		}
@@ -1147,7 +1147,7 @@ export const remoteBackend: RemoteBackend = {
 				// biome-ignore lint/correctness/noUnsafeFinally: Python raises from the same finally: a failed teardown that is not an AWS refusal wins over the suite result
 				if (!(error instanceof AwsError)) throw error;
 				landSay(
-					`!!! remote failed to terminate and may still be running; run \`testpool remote down\` (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
+					`!!! remote failed to terminate and may still be running; call testpool_remote_down (${(error.message.split("\n")[0] ?? "").slice(0, 200)})`,
 				);
 			}
 		}
