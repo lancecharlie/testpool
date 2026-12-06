@@ -347,7 +347,7 @@ async function pytestSteps(root: string, patterns: readonly string[], cache: boo
 					...step(file, [...python, "-m", "pytest", "--no-header", "-p", "testpool_trace", file], countedPytest),
 					keySalt: "pytest",
 					env: { PYTHONPATH: pythonPath },
-					trace: { staticFiles: pytestStaticFiles(root, file) },
+					trace: { staticFiles: pytestStaticFiles(root, file), python },
 				}
 			: step(file, [...python, "-m", "pytest", "--no-header", file], countedPytest),
 	);

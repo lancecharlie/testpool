@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { armsOf, counted, failureDetail, timedStep } from "../src/testpool/step.ts";
+import { runLocalSuite } from "../src/testpool/local_suite.ts";
+import { nativeTestSteps } from "../src/testpool/native.ts";
+import { armsOf, counted, countedNode, failureDetail, timedStep } from "../src/testpool/step.ts";
 
 // Contract: counted/failure_detail/arms_of/timed_step in tools/testpool/suite.py.
 const child = fileURLToPath(new URL("./fixtures/process_child.ts", import.meta.url));
@@ -12,6 +17,42 @@ test("test counts accept original unittest/pytest and native Node summaries but 
 		assert.equal(counted(output), true, output);
 	for (const output of ["", "OK", "Ran 0 tests", "0 passed", "# tests 0", "ℹ tests 0", "pretend Ran 3 tests"])
 		assert.equal(counted(output), false, output);
+});
+
+test("a node:test file with no tests is not counted: node reports the file itself as the one test", () => {
+	const file = "test/zero.test.ts";
+	const summary = "\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n";
+	// spec, the default reporter, and TAP: what node 24 and 26 print for a file with no test() call
+	assert.equal(countedNode(file)(`✔ test/zero.test.ts (101.2ms)${summary}`), false);
+	assert.equal(
+		countedNode(file)("TAP version 13\nok 1 - test/zero.test.ts\n  ---\n  ...\n1..1\n# tests 1\n# pass 1\n"),
+		false,
+	);
+	assert.equal(
+		countedNode(file)(`✔ /repo/test/zero.test.ts (101.2ms)${summary}`),
+		false,
+		"an absolute path names the same file",
+	);
+	// one real test, top level or inside a describe, still counts
+	assert.equal(countedNode(file)(`✔ adds (0.4ms)${summary}`), true);
+	assert.equal(countedNode(file)("TAP version 13\n# Subtest: adds\nok 1 - adds\n1..1\n# tests 1\n# pass 1\n"), true);
+	assert.equal(countedNode(file)(`▶ math\n  ✔ adds (0.4ms)\n✔ math (1.1ms)${summary}`), true);
+	assert.equal(countedNode(file)("ℹ tests 0\n"), false, "the plain count rule still applies");
+});
+
+test("a real node:test file with no tests fails the suite, one with a test passes", async () => {
+	const root = await mkdtemp(join(tmpdir(), "testpool-zero-"));
+	try {
+		await mkdir(join(root, "test"));
+		await writeFile(join(root, "test", "zero.test.ts"), 'import test from "node:test";\n');
+		await writeFile(join(root, "test", "one.test.ts"), 'import test from "node:test";\ntest("adds", () => {});\n');
+		const steps = await nativeTestSteps(root, ["test/*.test.ts"]);
+		const result = await runLocalSuite(root, steps, { jobs: 2, say: () => {} });
+		assert.deepEqual(result.failed, ["test/zero.test.ts"]);
+		assert.equal(result.total, 2);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 test("failure detail retains names and bounded tails, and ledger arm extraction deduplicates", () => {

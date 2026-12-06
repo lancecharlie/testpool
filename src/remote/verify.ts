@@ -11,7 +11,7 @@ import { pythonRound } from "../ledger/queries.ts";
 import { runLocalSuite } from "../testpool/local_suite.ts";
 import type { SuiteStep } from "../testpool/policy.ts";
 import { discoverSteps } from "../testpool/runners.ts";
-import { counted } from "../testpool/step.ts";
+import { counted, countedNode } from "../testpool/step.ts";
 import { opts, suiteSteps } from "../testpool/suite.ts";
 import { AwsError, down, readInstanceState, up } from "./instance.ts";
 import { closeMaster, isAuto, type RemoteStep, remoteHooks, runSteps, taskCfg } from "./suite.ts";
@@ -386,7 +386,7 @@ export async function verify(
 			if (!r)
 				return { label: step.label, ok: false, rc: null, seconds: 0, ran_on: "remote", failure: ["did not run"] };
 			const text = stripVTControlCharacters(r.tail.join("\n"));
-			const ok = r.ok && (step.kind !== "test" || ranTests(text));
+			const ok = r.ok && (step.kind !== "test" || (ranTests(text) && countedNode(step.label)(text)));
 			const skipped = step.kind === "test" ? skippedIn(text) : 0;
 			return {
 				label: step.label,

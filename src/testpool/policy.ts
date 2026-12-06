@@ -12,7 +12,8 @@ export interface SuiteStep {
 	env?: Readonly<Record<string, string>>;
 	// The tool records what the run read (pytest_plugin/testpool_trace.py): the key is these files plus what the last
 	// complete trace listed. keyFiles stays null, so --quick treats a traced step as always affected.
-	trace?: { staticFiles: readonly string[] };
+	// python: the interpreter the step runs under, which fingerprints the files keyed by the functions that ran.
+	trace?: { staticFiles: readonly string[]; python?: readonly string[] };
 	// Mixed into the key, so that one file run by two tools keeps two results.
 	keySalt?: string;
 	// True when the tool itself reused a green result instead of running (go's test cache): counted as skipped.

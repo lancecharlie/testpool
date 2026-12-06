@@ -6,10 +6,12 @@ import { join, resolve } from "node:path";
 import { getConfig } from "../config/loader.ts";
 import { greenStillValid } from "../core/project_cache.ts";
 import { logEvent } from "../core/run_log.ts";
-import { keyTable, stepKey } from "./cache.ts";
+import { fileShas, keyTable, stepKey } from "./cache.ts";
+import { functionsOrNull } from "./ledger.ts";
 import { decideStep, isMandatory, type StepDecision, type SuiteStep, selectSteps } from "./policy.ts";
 import { fileOf } from "./profile.ts";
-import { armsOf, timedStep } from "./step.ts";
+import { type Functions, PyBlockCache } from "./py_blocks.ts";
+import { armsOf, countedNode, timedStep } from "./step.ts";
 
 export interface SuiteLedgerRow {
 	label: string;
@@ -25,11 +27,15 @@ export interface SuiteLedger {
 	record: (row: SuiteLedgerRow) => Promise<void>;
 	// What each traced step's last complete run read (SuiteStep.trace); without it traced steps are never skipped.
 	traces?: TraceStore;
+	// Where fingerprints of Python files are kept between runs (py_blocks.ts); without it they are computed each run.
+	blocksPath?: string;
 }
 export interface TraceStore {
 	get: (label: string) => readonly string[] | undefined;
+	// the python files among them keyed by the functions that ran (py_blocks.ts)
+	functions: (label: string) => Functions | undefined;
 	// null: the last run's inputs are unknown, so the next one runs
-	set: (label: string, files: readonly string[] | null) => void;
+	set: (label: string, files: readonly string[] | null, functions?: Functions | null) => void;
 	save: () => Promise<void>;
 }
 export interface SuiteAttempt {
@@ -78,6 +84,7 @@ interface Trace {
 	complete: boolean;
 	why: string | null;
 	files: string[];
+	functions?: Functions;
 }
 
 // The pytest plugin writes one JSON object; the node tracer appends a start and an end line per process, and
@@ -97,9 +104,18 @@ export async function readTrace(path: string): Promise<Trace | null> {
 	let complete = true;
 	let why: string | null = null;
 	let ends = 0;
+	let functions: Functions | undefined;
 	for (const line of text.split("\n")) {
 		if (!line.trim()) continue;
-		let value: { pid?: unknown; start?: unknown; end?: unknown; complete?: unknown; why?: unknown; files?: unknown };
+		let value: {
+			pid?: unknown;
+			start?: unknown;
+			end?: unknown;
+			complete?: unknown;
+			why?: unknown;
+			files?: unknown;
+			functions?: unknown;
+		};
 		try {
 			value = JSON.parse(line);
 		} catch {
@@ -117,6 +133,8 @@ export async function readTrace(path: string): Promise<Trace | null> {
 			why = typeof value.why === "string" ? value.why : null;
 		}
 		for (const file of value.files) if (typeof file === "string") files.add(file);
+		// only the pytest plugin writes functions, in its one line
+		if (value.functions !== undefined) functions = functionsOrNull(value.functions) ?? undefined;
 	}
 	if (!ends) return null;
 	const missing = [...started].filter((pid) => !ended.has(pid));
@@ -124,10 +142,12 @@ export async function readTrace(path: string): Promise<Trace | null> {
 		complete = false;
 		why = `a process (pid ${String(missing[0])}) ended without reporting what it read`;
 	}
-	return { complete, why, files: [...files].sort() };
+	return { complete, why, files: [...files].sort(), ...(functions && ends === 1 ? { functions } : {}) };
 }
 
 const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a, ...b])];
+const byFunctions = (functions: Functions | null | undefined, blocks: PyBlockCache | null) =>
+	functions && blocks ? { functions, blocks } : {};
 const salted = (step: SuiteStep, key: string | null) =>
 	key && step.keySalt ? createHash("sha1").update(`${step.keySalt}\n${key}`).digest("hex") : key;
 
@@ -175,6 +195,28 @@ export async function runLocalSuite(
 	const table = steps.some((step) => step.keyFiles?.length || step.trace)
 		? await keyTable(root, { env: options.env, frozen: true })
 		: null;
+	// Python files keyed by the functions that ran need a fingerprint: one helper process per interpreter fills every
+	// file the traced steps' last runs listed, before their keys are computed.
+	const traces = options.ledger?.traces;
+	const blocks =
+		traces && steps.some((step) => step.trace?.python)
+			? new PyBlockCache(options.ledger?.blocksPath ?? null, root, options.env)
+			: null;
+	const ranIn = (step: SuiteStep) => (step.trace?.python ? traces?.functions(traceId(step)) : undefined);
+	if (blocks) {
+		const byPython = new Map<string, { python: readonly string[]; files: Set<string> }>();
+		for (const step of steps) {
+			const python = step.trace?.python;
+			const fns = ranIn(step);
+			if (!python || !fns) continue;
+			const id = python.join("\0");
+			const entry = byPython.get(id) ?? { python, files: new Set<string>() };
+			for (const file of Object.keys(fns)) entry.files.add(file);
+			byPython.set(id, entry);
+		}
+		for (const { python, files } of byPython.values())
+			await blocks.fill(python, await fileShas(root, [...files], { env: options.env, table }));
+	}
 	for (const step of steps) {
 		let requiredExists = true;
 		if (step.requiredFile) {
@@ -188,7 +230,9 @@ export async function runLocalSuite(
 		const keyFiles = step.trace ? (traced ? union(step.trace.staticFiles, traced) : null) : step.keyFiles;
 		const key = salted(
 			step,
-			requiredExists && keyFiles?.length ? await stepKey(root, keyFiles, { env: options.env, say, table }) : null,
+			requiredExists && keyFiles?.length
+				? await stepKey(root, keyFiles, { env: options.env, say, table, ...byFunctions(ranIn(step), blocks) })
+				: null,
 		);
 		let decision = decideStep(step, { ...options, requiredExists, key });
 		if (
@@ -266,7 +310,9 @@ export async function runLocalSuite(
 						timeoutSeconds: options.timeoutSeconds,
 						signal: options.signal,
 						needCount: step.kind === "test",
-						...(step.counted ? { counted: step.counted } : {}),
+						// a step with no counting rule of its own is node:test's or unittest's; node also names a file with no
+						// tests as its one passing test, which the plain count would believe
+						counted: step.counted ?? (step.requiredFile ? countedNode(step.requiredFile) : undefined),
 					}).then((r) => ({ ...r, output: r.process.stdout + r.process.stderr }));
 				};
 				const startedMs = Date.now();
@@ -301,8 +347,20 @@ export async function runLocalSuite(
 					const traced = trace?.complete ? union(step.trace.staticFiles, trace.files) : null;
 					const touched = traced ? touchedSince(root, traced, startedMs) : undefined;
 					const files = touched === undefined ? traced : null;
-					options.ledger?.traces?.set(traceId(step), trace?.complete ? trace.files : null);
-					keys.set(index, files ? salted(step, await stepKey(root, files, { env: options.env, say })) : null);
+					const kept = new Set(trace?.files ?? []);
+					const fns =
+						trace?.complete && trace.functions
+							? Object.fromEntries(Object.entries(trace.functions).filter(([file]) => kept.has(file)))
+							: null;
+					options.ledger?.traces?.set(traceId(step), trace?.complete ? trace.files : null, fns);
+					if (files && fns && blocks && step.trace.python)
+						await blocks.fill(step.trace.python, await fileShas(root, Object.keys(fns), { env: options.env }));
+					keys.set(
+						index,
+						files
+							? salted(step, await stepKey(root, files, { env: options.env, say, ...byFunctions(fns, blocks) }))
+							: null,
+					);
 					if (touched !== undefined) {
 						// a test that writes what it reads changes it every run, so it is not skipped next time either
 						notCacheable.add(step.label);
@@ -348,6 +406,7 @@ export async function runLocalSuite(
 		for (const worker of workers) if (worker.status === "rejected") throw worker.reason;
 		try {
 			await options.ledger?.traces?.save();
+			await blocks?.save();
 		} catch {
 			/* An unwritten trace only costs the next run these steps. */
 		}

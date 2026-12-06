@@ -12,6 +12,13 @@ it was: a file unchanged, and a path that was absent still absent. Recorded:
 - for an import that no finder could resolve, the files that would have satisfied it in each directory searched,
   so that adding one (an optional `try: import fast` with a fallback) changes the key.
 
+With sys.monitoring (Python 3.12+), it also writes "functions": for each source file under the root that the run only
+imported, never read as data (opened by other code than the import system, or checked with os.path and friends), the
+qualnames of its functions that ran, with lambdas and generator expressions folded into the function around them.
+testpool then keys such a file by its skeleton and those functions' bodies (testpool_blocks.py), so an edit to a
+function this run never called does not rerun it. Line numbers are not part of that key: a test that asserts a line
+number of code it ran without reading the source is not rerun when an edit above moves it.
+
 "complete" is false when the run depended on something it cannot record: it started a process (subprocess, os.fork,
 multiprocessing), or code other than pytest and the import system listed a directory under the root (a glob over
 test cases: a file added there would change the run, and no recorded path would show it).
@@ -39,6 +46,9 @@ _IGNORED = ("__pycache__", ".pytest_cache", ".git")
 _STDLIB = os.path.realpath(os.path.dirname(os.__file__)) + os.sep
 _PYTEST_OWN = ("_pytest", "pytest", "pluggy", "iniconfig", "py.py")
 _paths = set()
+_data = set()  # paths read or checked by code other than the import system: keyed by their bytes
+_functions = {}  # rel path -> qualnames that ran
+_monitoring = [False]
 _state = {"complete": True, "why": None}
 
 
@@ -71,7 +81,7 @@ def _inside(path):
     return None
 
 
-def _record(path):
+def _record(path, data=False):
     if isinstance(path, (str, bytes, os.PathLike)):
         text = os.fsdecode(path)
         if text.endswith(".pyc") and "__pycache__" in text:
@@ -82,6 +92,22 @@ def _record(path):
         rel = _inside(text)
         if rel is not None:
             _paths.add(rel)
+            if data:
+                _data.add(rel)
+
+
+def _opened_by_import(depth=2):
+    """Whether the first Python frame above an open event is the import system's."""
+    frame = sys._getframe(depth)
+    while frame is not None:
+        name = frame.f_code.co_filename
+        if name.startswith("<frozen importlib"):
+            return True
+        if name.startswith("<frozen ") or name == __file__:
+            frame = frame.f_back
+            continue
+        return False
+    return False
 
 
 def _incomplete(why):
@@ -118,7 +144,7 @@ def _audit(event, args):
         _cwd[0] = None
     elif event == "open":
         if args:
-            _record(args[0])
+            _record(args[0], data=not _opened_by_import())
     elif event == "sqlite3.connect":
         # sqlite opens its database in C, raising no "open" event; a URI (file:x.db?mode=ro) names a path
         if args and isinstance(args[0], (str, bytes, os.PathLike)):
@@ -130,7 +156,7 @@ def _audit(event, args):
                 if name.startswith("//"):
                     name = name[name.find("/", 2) :] if name.find("/", 2) > 0 else ""
             if name and name != ":memory:":
-                _record(name)
+                _record(name, data=True)
     elif event in ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty"):
         _incomplete(event)
     elif event in ("os.listdir", "os.scandir", "glob.glob", "glob.glob/2"):
@@ -165,7 +191,7 @@ def _wrap(owner, name, method=False):
                 # pytest checks every entry it collects past (is it a virtualenv?); those checks are pytest's, and
                 # keying on them would tie each test file to its siblings
                 if _inside(args[0]) is not None and _listed_by_test_code(2):
-                    _record(args[0])
+                    _record(args[0], data=True)
             finally:
                 _busy.on = False
         return original(*args, **kwargs)
@@ -237,12 +263,51 @@ def _patch_fork_exec():
     _posixsubprocess.fork_exec = fork_exec
 
 
+def _fold(qualname):
+    """The function a code object belongs to: f.<locals>.<lambda> and f.<locals>.<genexpr> run as part of f."""
+    parts = qualname.split(".")
+    while parts and parts[-1].startswith("<"):
+        parts.pop()
+    return ".".join(parts)
+
+
+_rel_of = {}
+
+
+def _started(code, offset):
+    filename = code.co_filename
+    rel = _rel_of.get(filename, False)
+    if rel is False:
+        rel = _rel_of[filename] = _inside(filename) if filename.endswith(".py") else None
+    if rel is not None:
+        name = _fold(code.co_qualname)
+        if name:
+            _functions.setdefault(rel, set()).add(name)
+    return sys.monitoring.DISABLE
+
+
+def _monitor():
+    monitoring = getattr(sys, "monitoring", None)
+    if monitoring is None:
+        return
+    for tool in (3, 4):
+        try:
+            monitoring.use_tool_id(tool, "testpool_trace")
+        except ValueError:
+            continue  # taken by another tool (a debugger, coverage): try the next, else key whole files
+        monitoring.register_callback(tool, monitoring.events.PY_START, _started)
+        monitoring.set_events(tool, monitoring.events.PY_START)
+        _monitoring[0] = True
+        return
+
+
 if _OUT:
     if hasattr(sys, "addaudithook"):
         sys.addaudithook(_audit)
         _wrap_checks()
         sys.meta_path.append(_MissedImports)
         _patch_fork_exec()
+        _monitor()
     else:
         _incomplete("this Python has no audit hooks (needs 3.8)")
 
@@ -256,5 +321,10 @@ def pytest_sessionfinish(session, exitstatus):
             _record(path)
     # testpool keys each path as a file's content, a directory, or absent, so all of them are kept
     files = sorted(_paths)
+    result = {"complete": _state["complete"], "why": _state["why"], "files": files}
+    if _monitoring[0]:
+        result["functions"] = {
+            rel: sorted(_functions.get(rel, ())) for rel in files if rel.endswith(".py") and rel not in _data
+        }
     with open(_OUT, "w", encoding="utf-8") as out:
-        json.dump({"complete": _state["complete"], "why": _state["why"], "files": files}, out)
+        json.dump(result, out)

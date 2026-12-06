@@ -82,7 +82,7 @@ sequenceDiagram
 1. **Discover** (`testpool/runners.ts`, `discoverSteps`). `detectRunners` looks for signs of each tool (config files, dependencies, test scripts); none means node:test. Each tool lists its own tests (`pytest --collect-only`, `jest --listTests`, `vitest list`, `go list`, `cargo metadata`), and node:test uses `landing.tests` globs (`test/*.test.ts` by default, `testpool/profile.ts`). The output is a list of `SuiteStep` (`testpool/policy.ts`): a label, an argv, a `counted` check, and what can key it.
 2. **Attach key inputs**, per tool:
    - node:test, Jest, Vitest: the static import closure from the TypeScript compiler (`dep_graph.ts`, cached by `dep_graph_cache.ts`), plus a *trace*. `traced()` adds `NODE_OPTIONS=--import=…/node_trace/trace.mjs`, so every node process of the test records the files it reads under the root.
-   - pytest: configuration, lock files and every `conftest.py` that could apply, plus the trace from the plugin loaded with `-p testpool_trace`.
+   - pytest: configuration, lock files and every `conftest.py` that could apply, plus the trace from the plugin loaded with `-p testpool_trace`. A source file the run only imported is keyed by its skeleton and the bodies of the functions that ran (`testpool/py_blocks.ts`, `pytest_plugin/testpool_blocks.py`), so an edit to a function the file never called does not rerun it.
    - go: no key; go's own test cache decides, and a `(cached)` result counts as skipped (`cachedGo`).
    - cargo: every file under the local packages a member depends on, plus `Cargo.lock` and cargo configuration.
 3. **Plan** (`local_suite.ts`). For each step, the key is `stepKey(files)` (`testpool/cache.ts`): a SHA-1 over `path:blob-sha` lines, where blob shas come from one frozen read of the git index (`keyTable`), and dirty or untracked files are hashed from disk. Symlink targets and the executable bit are part of the key. A traced step's files are its static closure plus what its last complete trace read. `decideStep` then gives `run`, `skip` (a ledger row with the same label and key, green, younger than `cache.green_ttl_days`) or `missing`.
@@ -106,7 +106,8 @@ Nothing in `testpool/` imports `remote/`, so the local path can be read and test
 | what | where | written by | format |
 |---|---|---|---|
 | results ledger | `<cache root>/projects/<name>-<hash>/ledger/checks.jsonl`, or `$CHECK_LEDGER_DIR`, or `ledger` | `ledger/record.ts` | one JSON line per step: `check_id: "suite_step"`, `note` (the label), `blob` (the key), `result` (`clean`, `findings`, `skipped`), `elapsed` (seconds), `ts`, `run_ts` |
-| last traces | `traces.json` beside `checks.jsonl` | `testpool/ledger.ts` | `{version, traces: {label: [files]}}`; a new `TRACE_VERSION` drops every earlier trace |
+| last traces | `traces.json` beside `checks.jsonl` | `testpool/ledger.ts` | `{version, traces: {label: [files]}, functions: {label: {file: [qualnames]}}}`; a new `TRACE_VERSION` drops every earlier trace |
+| Python fingerprints | `py_blocks.json` beside `checks.jsonl` | `testpool/py_blocks.ts` | `{entries: {blob sha: {skeleton, defs, classes} or null}}`; only added to |
 | key table and import closures | the same project directory | `testpool/cache.ts`, `dep_graph_cache.ts` | JSON, rebuilt on any mismatch |
 | run logs | `<state root>/projects/<name>-<hash>/runs/<time to the ms>-<pid>-<tool>.jsonl` | `core/run_log.ts` | every printed line, step and AWS call of one tool call (or one expiry watcher), credentials redacted |
 | remote state | `~/.local/share/testpool/remote_suite` | `remote/instance.ts` | instance records; machines tagged `purpose=testpool-suite` |

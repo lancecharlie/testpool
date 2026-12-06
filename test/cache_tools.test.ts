@@ -335,6 +335,58 @@ describe("pytest for real, with the trace plugin", () => {
 	);
 });
 
+describe("pytest keyed by the functions that ran", () => {
+	const mod = (body: { f?: string; g?: string; doc?: string; tail?: string } = {}) =>
+		`"""${body.doc ?? "mod"}"""\nLIMIT = 3\ndef f(x):\n    pick = lambda v: v ${body.f ?? "+ 1"}\n    return pick(x)\ndef g(x):\n    return x ${body.g ?? "* 2"}\n${body.tail ?? ""}`;
+	const tracingRepo = () => {
+		const root = repo({
+			"pytest.ini": "",
+			"pkg/__init__.py": "",
+			"pkg/mod.py": mod(),
+			"tests/test_f.py": "from pkg.mod import f\ndef test_f():\n    assert f(1) == 2\n",
+			"tests/test_g.py": "from pkg.mod import g\ndef test_g():\n    assert g(2) == 4\n",
+			"tests/test_none.py": "import pkg.mod\ndef test_none():\n    assert pkg.mod.LIMIT == 3\n",
+			"tests/test_src.py":
+				'import inspect, pkg.mod\ndef test_src():\n    assert "def g" in inspect.getsource(pkg.mod)\n',
+		});
+		write(root, { ".venv/bin/python": `#!/bin/sh\nexec '${realPython}' "$@"\n` });
+		return root;
+	};
+	const monitored =
+		realPython !== null &&
+		spawnSync(realPython, ["-c", "import sys; sys.exit(0 if hasattr(sys, 'monitoring') else 1)"]).status === 0;
+	it(
+		"an edit to a function reruns only the tests that ran it, and the tests that read the source",
+		{ skip: !monitored },
+		() => {
+			const root = tracingRepo();
+			assert.equal(suite(root).status, 0);
+			assert.deepEqual(ran(suite(root)), []);
+			write(root, { "pkg/mod.py": mod({ g: "* 2  # same code" }) });
+			assert.deepEqual(ran(suite(root)), ["tests/test_src.py"], "a comment: only the test that read the bytes");
+			write(root, { "pkg/mod.py": mod({ g: "+ x" }) });
+			assert.deepEqual(ran(suite(root)), ["tests/test_g.py", "tests/test_src.py"]);
+			write(root, { "pkg/mod.py": mod({ g: "+ x", f: "+ 2" }) });
+			const lambda = suite(root);
+			assert.deepEqual(ran(lambda), ["tests/test_f.py", "tests/test_src.py"], "a lambda runs as part of f");
+			assert.equal(lambda.status, 1, "the edit made test_f fail, so it really ran");
+		},
+	);
+	it(
+		"module-level code, a docstring or a new function reruns every test that imported the module",
+		{ skip: !monitored },
+		() => {
+			const root = tracingRepo();
+			assert.equal(suite(root).status, 0);
+			const all = ["tests/test_f.py", "tests/test_g.py", "tests/test_none.py", "tests/test_src.py"];
+			write(root, { "pkg/mod.py": mod({ doc: "changed" }) });
+			assert.deepEqual(ran(suite(root)), all);
+			write(root, { "pkg/mod.py": mod({ doc: "changed", tail: "def h():\n    return 0\n" }) });
+			assert.deepEqual(ran(suite(root)), all);
+		},
+	);
+});
+
 // Each case below was a stale green in review: a skip after an edit that would have made the test fail.
 describe("keys that must see more than imports", () => {
 	const jsRepo = (tool: "jest" | "vitest", file: string, files: Record<string, string>) =>
@@ -2021,5 +2073,26 @@ describe("an entry file whose extension node does not know", () => {
 		const stored = JSON.parse(readFileSync(join(dir, "traces.json"), "utf8"));
 		writeFileSync(join(dir, "traces.json"), JSON.stringify({ ...stored, version: 1 }));
 		assert.equal(traceStore(dir).get("test/a.test.ts"), undefined);
+	});
+	it("a trace store keeps which functions ran per label, and drops them when the label is reset", async () => {
+		const dir = join(sandbox, "function-traces");
+		const store = traceStore(dir);
+		store.set("pytest:tests/test_a.py", ["pkg/m.py", "tests/test_a.py"], { "pkg/m.py": ["f"] });
+		store.set("pytest:tests/test_b.py", ["pkg/m.py"]);
+		await store.save();
+		const read = traceStore(dir);
+		assert.deepEqual(read.functions("pytest:tests/test_a.py"), { "pkg/m.py": ["f"] });
+		assert.equal(read.functions("pytest:tests/test_b.py"), undefined, "no functions: keyed by bytes");
+		read.set("pytest:tests/test_a.py", ["pkg/m.py"]);
+		await read.save();
+		assert.equal(traceStore(dir).functions("pytest:tests/test_a.py"), undefined);
+		const stored = JSON.parse(readFileSync(join(dir, "traces.json"), "utf8"));
+		delete stored.functions;
+		writeFileSync(join(dir, "traces.json"), JSON.stringify(stored));
+		assert.deepEqual(
+			traceStore(dir).get("pytest:tests/test_b.py"),
+			["pkg/m.py"],
+			"a store from before functions reads",
+		);
 	});
 });

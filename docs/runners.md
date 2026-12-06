@@ -6,7 +6,7 @@ It finds a repository's tests, runs them in parallel with per-step timeouts, and
 
 | tool | detected from | one step is | counts as having run |
 |---|---|---|---|
-| node:test | a `test/*.test.ts` importing `node:test`, a `node --test` test script, or nothing else detected. Beside pytest, go or cargo, any `test/*.test.ts` not written for another tool also runs | a file | `tests N`, N at least 1 |
+| node:test | a `test/*.test.ts` importing `node:test`, a `node --test` test script, or nothing else detected. Beside pytest, go or cargo, any `test/*.test.ts` not written for another tool also runs | a file | `tests N`, N at least 1, and not only the file itself: node reports a file that defines no test as one passing test named after the file |
 | pytest | `pytest.ini`, `conftest.py`, a pytest table or dependency in `pyproject.toml`, `setup.cfg`, `tox.ini` or a requirements file | a file | the final summary has a test that passed, and none failed |
 | Jest | `jest.config.*`, a dependency, or the test script | a file | exactly one suite, a test that passed, and none failed |
 | Vitest | `vitest.config.*`, a dependency, or the test script | a file | exactly one file, a test that passed, and none failed |

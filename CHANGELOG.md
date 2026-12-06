@@ -4,6 +4,19 @@ Versions follow semantic versioning, and each release is the git tag `vX.Y.Z`. T
 
 While the version is 0.x, a breaking change bumps the minor number instead.
 
+## 0.8.0 - 2026-12-06
+
+Changed:
+- On Python 3.12 and later, a pytest file is keyed by the functions it ran, not by every byte of every module it imported. A source file the run only imported is keyed by its skeleton (module-level code, class bodies, function headers and docstrings) and the bodies of the functions that ran in it, so an edit inside a function the file never called, or to a comment, no longer reruns it. In networkx, where every test imports the whole package, an edit to the body of `find_cycle` reran all 225 test files; it now reruns 4. Files a test opens or checks as data are keyed by their bytes as before. A file skipped under an earlier key keeps that key until it next runs.
+
+Added:
+- `ledger/py_blocks.json` in each project's cache: fingerprints of Python source files by blob sha.
+
+## 0.7.2 - 2026-12-06
+
+Fixed:
+- A node:test file that defines no test passed: node reports such a file as one passing test named after the file (`tests 1`, `pass 1`), and the count alone believed it. It now fails like any step that ran nothing, on this machine and in `testpool_remote_verify`. A test literally named after its own file is misread the same way and fails.
+
 ## 0.7.1 - 2026-12-06
 
 Fixed:

@@ -17,7 +17,8 @@ A project is its git common directory: the worktrees of one repository share a c
 | what | where in the project's directory | ends when |
 |---|---|---|
 | green results and timings | `ledger/checks.jsonl` | a green stops skipping after 14 days; rows go after 30 |
-| what each pytest file last read | `ledger/traces.json` | replaced by the file's next run |
+| what each pytest file last read, and which functions ran | `ledger/traces.json` | replaced by the file's next run |
+| fingerprints of Python source files, by blob sha | `ledger/py_blocks.json` | only added to; cleared with the project's cache |
 | import closures | `dep_graph/`, `checkouts/<hash>/dep_graph/` | a newer tree replaces them; 16 kept per project; a checkout unused for 30 days goes |
 | git key table | `data/key_table.json` | replaced whenever the index moves |
 | Python scan | `pyscan/` | with the project |

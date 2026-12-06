@@ -144,6 +144,12 @@ describe("remote verify, with a local directory for the machine", () => {
 		assert.match(body.steps[0].failure.join(), /no test passed/);
 	});
 
+	it("a file that defines no test is a failure, though node reports it as one passing test", () => {
+		const { status, body } = run(repo({ "test/a.test.ts": 'import test from "node:test";\n' }));
+		assert.equal(status, 1, JSON.stringify(body));
+		assert.deepEqual(body.failed, ["test/a.test.ts"]);
+	});
+
 	it("finds the count however much a test prints to stderr", () => {
 		// Run on its own, the file writes straight to stderr, which comes after the summary in the kept output.
 		const noisy =

@@ -12,6 +12,21 @@ export function counted(output: string): boolean {
 	return match !== null && Number(match[1] ?? match[2] ?? match[3]) >= 1;
 }
 
+// Top-level results of node's spec and TAP reporters; nested ones are indented.
+const NODE_TOP = /^(?:[✔✖﹣] (.+) \([\d.]+m?s\)|(?:not )?ok \d+ - (.+?))(?: # (?:SKIP|TODO)\b.*)?$/gm;
+
+// node --test reports a file that defines no test as one passing test named after the file ("tests 1"), so the count
+// alone would believe it. Such a file counts as having run nothing; a test literally named after its own file is
+// misread the same way and fails loudly.
+export function countedNode(file: string): (output: string) => boolean {
+	const isFile = (name: string) => name === file || name.endsWith(`/${file}`);
+	return (output) => {
+		if (!counted(output)) return false;
+		const names = [...output.matchAll(NODE_TOP)].map((m) => (m[1] ?? m[2] ?? "").trim());
+		return !(names.length > 0 && names.every(isFile));
+	};
+}
+
 export function failureDetail(lines: readonly string[]): string {
 	const arms = lines.flatMap((line) => {
 		if (/^(?:FAIL|ERROR): /.test(line)) return [line];

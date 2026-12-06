@@ -4,12 +4,17 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { runProcess } from "../core/process.ts";
 import { parseJsonText } from "../core/python_text.ts";
+import { type Functions, functionsPart, type PyBlockCache } from "./py_blocks.ts";
 
 export interface KeyOptions {
 	env?: NodeJS.ProcessEnv;
 	say?: (line: string) => void;
 	/** A table from keyTable(); without one, stepKey reuses this process's table for the root. */
 	table?: KeyTable | null;
+	/** Python files keyed by the functions that ran in them (py_blocks.ts) instead of their bytes, when blocks has
+	 * their fingerprint. */
+	functions?: Functions;
+	blocks?: PyBlockCache;
 }
 
 /**
@@ -219,6 +224,22 @@ function statOrNull(fn: typeof statSync | typeof lstatSync, path: string): impor
 	}
 }
 
+// The blob sha stepKey would use for each file: the index's when it still vouches for the file, else the disk's.
+export async function fileShas(
+	root: string,
+	files: readonly string[],
+	options: KeyOptions = {},
+): Promise<Map<string, string>> {
+	const table = await tableFor(root, options);
+	const out = new Map<string, string>();
+	for (const file of files) {
+		let sha = indexedSha(root, file, table);
+		if (sha === undefined) sha = await diskSha(resolve(root, file));
+		if (sha) out.set(file, sha);
+	}
+	return out;
+}
+
 async function diskSha(path: string): Promise<string | null> {
 	let isFile = false;
 	try {
@@ -323,6 +344,13 @@ export async function stepKey(
 				// an absent path adds nothing; one that is a directory says so, so that a path appearing as a directory
 				// (a new package, an overrides/ folder a test checks for) changes the key
 				if (statOrNull(statSync, resolve(root, file))?.isDirectory()) parts.push(`${file}:dir`);
+				continue;
+			}
+			const ran = file.endsWith(".py") ? options.functions?.[file] : undefined;
+			const blocks = ran ? options.blocks?.get(sha) : undefined;
+			if (ran && blocks) {
+				parts.push(`${file}:py:${functionsPart(blocks, ran)}`);
+				if ((statOrNull(statSync, resolve(root, file))?.mode ?? 0) & 0o111) parts.push(`${file}:x`);
 				continue;
 			}
 			const text = ROW_KEYED_TABLES.includes(file) ? keyFileTextOrNull(resolve(root, file)) : null;
